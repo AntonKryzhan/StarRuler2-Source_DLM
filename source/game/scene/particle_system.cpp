@@ -11,6 +11,9 @@
 #include <vector>
 #include <algorithm>
 #include <stdint.h>
+#ifdef SR2_DLM
+#include "../../dlm/bridge.h"
+#endif
 
 extern double frameLen_s, frameTime_s;
 const uint32_t fileIdentifier = (uint32_t)(('S' << 24) | ('R' << 16) | ('2' << 8) | 'P');
@@ -90,12 +93,34 @@ Color interp(Color a, Color b, float percent) {
 	return a.getInterpolated(b, percent);
 }
 
+#ifdef SR2_DLM
+static float dlmCurve(const std::vector<float>& values, float def, float percent) {
+	sr2_dlm_enter();
+	float result = sr2_bezier_float(const_cast<float*>(values.data()), values.size(), def, percent);
+	sr2_dlm_check();
+	return result;
+}
+
+static Color dlmCurve(const std::vector<Color>& values, Color def, float percent) {
+	sr2_dlm_enter();
+	static_assert(sizeof(Color) == sizeof(uint32_t), "particle colour ABI");
+	Color result;
+	result.color = sr2_bezier_color(reinterpret_cast<uint32_t*>(const_cast<Color*>(values.data())),
+		values.size(), def.color, percent);
+	sr2_dlm_check();
+	return result;
+}
+#endif
+
 template<class T>
 struct BezierCurve {
 	std::vector<T> values;
 	T def;
 
 	T interp(float percent) const {
+#ifdef SR2_DLM
+		return dlmCurve(values, def, percent);
+#else
 		unsigned count = (unsigned)values.size();
 		if(count == 0)
 			return def;
@@ -126,6 +151,7 @@ struct BezierCurve {
 		}
 
 		return dest[0];
+#endif
 	}
 
 	void save(BinaryFile& file) const {
@@ -325,11 +351,21 @@ struct Particle {
 	Color frame_color;
 
 	bool update(float time, const ParticleFlowDesc* flow) {
+#ifdef SR2_DLM
+		sr2_dlm_enter();
+		auto step = sr2_particle_step(pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, age, life, time);
+		sr2_dlm_check();
+		age = step.f_age;
+		if(step.f_expired)
+			return true;
+		pos = vec3d(step.f_x, step.f_y, step.f_z);
+#else
 		age += time;
 		if(age >= life)
 			return true;
 
 		pos += vec3d(vel * time);
+#endif
 		float percent = age / life;
 		frame_scale = scale * flow->size.interp(percent);
 		frame_color = flow->color.interp(percent);

@@ -1,3 +1,164 @@
+#ifdef SR2_DLM
+#include "../../dlm/bridge.h"
+#include "threads.h"
+#include "constants.h"
+#include "vec3.h"
+#include "vec2.h"
+#include "main/references.h"
+#include "os/driver.h"
+#include "random.h"
+#include <time.h>
+#include <cstring>
+
+Threaded(void*) engine;
+
+void initRandomizer() {
+	sr2_dlm_enter();
+	engine = sr2_rng_create((unsigned)time(0) ^ (unsigned)threads::getThreadID());
+	sr2_dlm_check();
+}
+
+void freeRandomizer() {
+	if(engine) {
+		sr2_rng_destroy(engine);
+		sr2_dlm_check();
+		engine = nullptr;
+	}
+}
+
+void seed(unsigned long initial) {
+	sr2_rng_seed(engine, (unsigned)initial);
+	sr2_dlm_check();
+}
+
+unsigned randomi() {
+	unsigned result = sr2_rng_next(engine);
+	sr2_dlm_check();
+	return result;
+}
+
+unsigned sysRandomi() {
+	unsigned result = 0;
+	if(!devices.driver->systemRandom((unsigned char*)&result, 4)) {
+		if(engine)
+			result = randomi();
+		else {
+			initRandomizer();
+			result = randomi();
+			freeRandomizer();
+		}
+	}
+	return result;
+}
+
+double randomd() {
+	double result = sr2_rng_double(engine);
+	sr2_dlm_check();
+	return result;
+}
+
+double randomd(double min, double max) {
+	double result = sr2_rng_double_range(engine, min, max);
+	sr2_dlm_check();
+	return result;
+}
+
+double normald(double min, double max, int steps) {
+	double result = sr2_rng_normal(engine, min, max, steps);
+	sr2_dlm_check();
+	return result;
+}
+
+float randomf() { return (float)randomd(); }
+float randomf(float min, float max) {
+	float result = sr2_rng_float_range(engine, min, max);
+	sr2_dlm_check();
+	return result;
+}
+
+int randomi(int min, int max) {
+	unsigned bits = sr2_rng_range(engine, (unsigned)min, (unsigned)max);
+	sr2_dlm_check();
+	int result;
+	static_assert(sizeof(result) == sizeof(bits), "32-bit game integers");
+	std::memcpy(&result, &bits, sizeof(result));
+	return result;
+}
+
+vec3d random3d(double radius) {
+	auto result = sr2_rng_vector3(engine, radius, radius, false);
+	sr2_dlm_check();
+	return vec3d(result.f_x, result.f_y, result.f_z);
+}
+
+vec3d random3d(double minRadius, double maxRadius) {
+	auto result = sr2_rng_vector3(engine, minRadius, maxRadius, true);
+	sr2_dlm_check();
+	return vec3d(result.f_x, result.f_y, result.f_z);
+}
+
+vec2d random2d(double radius) {
+	auto result = sr2_rng_vector2(engine, radius, radius, false);
+	sr2_dlm_check();
+	return vec2d(result.f_x, result.f_y);
+}
+
+vec2d random2d(double minRadius, double maxRadius) {
+	auto result = sr2_rng_vector2(engine, minRadius, maxRadius, true);
+	sr2_dlm_check();
+	return vec2d(result.f_x, result.f_y);
+}
+
+class MersenneEngine : public RandomEngine {
+	void* state;
+public:
+	MersenneEngine() {
+		sr2_dlm_enter();
+		state = sr2_rng_create(5489);
+		sr2_dlm_check();
+	}
+	~MersenneEngine() {
+		sr2_rng_destroy(state);
+		sr2_dlm_check();
+	}
+	void seed(unsigned initial) {
+		sr2_dlm_enter();
+		sr2_rng_seed(state, initial);
+		sr2_dlm_check();
+	}
+	unsigned randomi() {
+		sr2_dlm_enter();
+		unsigned result = sr2_rng_next(state);
+		sr2_dlm_check();
+		return result;
+	}
+	unsigned randomi(unsigned min, unsigned max) {
+		sr2_dlm_enter();
+		unsigned result = sr2_rng_range(state, min, max);
+		sr2_dlm_check();
+		return result;
+	}
+	double randomd() {
+		sr2_dlm_enter();
+		double result = sr2_rng_double(state);
+		sr2_dlm_check();
+		return result;
+	}
+	double randomd(double min, double max) {
+		sr2_dlm_enter();
+		double result = sr2_rng_double_range(state, min, max);
+		sr2_dlm_check();
+		return result;
+	}
+};
+
+RandomEngine* RandomEngine::makeMersenne(unsigned initial) {
+	auto* result = new MersenneEngine();
+	result->seed(initial);
+	return result;
+}
+
+#else
 #include <random>
 #include "threads.h"
 #include <time.h>
@@ -185,3 +346,4 @@ RandomEngine* RandomEngine::makeMersenne(unsigned seed) {
 	engine->seed(seed);
 	return engine;
 }
+#endif

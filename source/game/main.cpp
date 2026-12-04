@@ -25,6 +25,9 @@
 #include "main/version.h"
 #include "render/vertexBuffer.h"
 #include <stdint.h>
+#ifdef SR2_DLM
+#include "../dlm/bridge.h"
+#endif
 #ifdef __GNUC__
 #include <unistd.h>
 #endif
@@ -181,6 +184,11 @@ void netErrorMessage(const char* err, int code) {
 }
 
 int main(int argc, char** argv) {
+#ifdef SR2_DLM
+	bool dlmSmoke = false;
+	bool dlmSmokePassed = false;
+	unsigned dlmSmokeFrames = 0;
+#endif
 	std::string launchConnect, launchPassword, launchLobby;
 
 	//Create profile directories
@@ -656,6 +664,12 @@ int main(int argc, char** argv) {
 			else
 				error("Error: load option requires a save name.");
 		}
+#ifdef SR2_DLM
+		else if(arg == "dlm-smoke") {
+			dlmSmoke = true;
+			game_state = GS_Game;
+		}
+#endif
 		else if(arg == "quickstart") {
 			game_state = GS_Game;
 		}
@@ -835,6 +849,28 @@ int main(int argc, char** argv) {
 				if(!game_running)
 					initGame();
 				tickGame();
+#ifdef SR2_DLM
+				if(dlmSmoke && ++dlmSmokeFrames == 60) {
+					processing::pause();
+					std::string path = path_join(devices.mods.getGlobalProfile("saves"), "dlm-port-smoke.sr2");
+					bool saved = saveGame(path);
+					processing::resume();
+					if(saved) {
+						loadSaveName = path;
+						destroyGame();
+						initGame();
+						dlmSmokePassed = game_running && isLoadedGame;
+					}
+					if(!dlmSmokePassed)
+						game_state = GS_Quit;
+				}
+				if(dlmSmoke && dlmSmokeFrames >= 120) {
+					sr2_dlm_enter();
+					sr2_dlm_check();
+					std::puts("Star Ruler 2 DLM: original game generated, rendered, saved and reloaded");
+					game_state = GS_Quit;
+				}
+#endif
 			break;
 			case GS_Monitor_Scripts:
 				if(tickMonitor()) {
@@ -871,6 +907,11 @@ int main(int argc, char** argv) {
 
 	destroyMod();
 	destroyGlobal();
+
+#ifdef SR2_DLM
+	if(dlmSmoke)
+		return dlmSmokePassed && dlmSmokeFrames >= 120 ? 0 : 1;
+#endif
 
 	if(launchPatcher) {
 #ifdef _MSC_VER

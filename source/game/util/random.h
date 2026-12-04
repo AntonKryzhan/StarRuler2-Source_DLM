@@ -42,6 +42,7 @@ vec2d random2d(double minRadius, double maxRadius);
 
 class RandomEngine {
 public:
+	virtual ~RandomEngine() {}
 	virtual void seed(unsigned initial) = 0;
 	virtual unsigned randomi() = 0;
 	virtual unsigned randomi(unsigned min, unsigned max) = 0;

@@ -163,6 +163,12 @@ else
 endif
 endif
 
+ifdef DLM_LIB
+CXXFLAGS += -DSR2_DLM -I$(dir $(DLM_LIB))
+LIB_FILES += $(DLM_LIB)
+LDFLAGS += -ldl
+endif
+
 #Source code files
 SOURCES = \
 	as/as_jit.cpp \
@@ -323,7 +329,7 @@ $(OBJDIR)/%.o: $(SRCDIR)/%.cpp
 #Complete binary compile
 $(BINDIR)/$(BIN): makelibs $(OBJ_FILES) $(LIB_FILES) $(COPY_LIBS)
 	@mkdir -p $(BINDIR)
-	@$(CC) $(CXXFLAGS) $(LDFLAGS) $(OBJ_FILES) $(LIB_FILES) -o $@
+	@$(CC) $(CXXFLAGS) $(OBJ_FILES) $(LIB_FILES) $(LDFLAGS) -o $@
 
 makelibs:
 	@mkdir -p $(BINDIR)

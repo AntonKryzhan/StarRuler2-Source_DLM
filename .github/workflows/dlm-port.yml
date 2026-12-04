@@ -1,0 +1,115 @@
+name: Star Ruler 2 DLM port
+on:
+  push:
+    branches: [dlm-port]
+permissions:
+  contents: read
+concurrency:
+  group: sr2-dlm-port
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Install original engine dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential libpng-dev zlib1g-dev libglew-dev libglu1-mesa-dev libfreetype-dev libvorbis-dev libogg-dev libopenal-dev libbz2-dev libxrandr-dev libxinerama-dev libxcursor-dev libxxf86vm-dev libxi-dev libcurl4-openssl-dev xvfb xauth
+      - name: Install DLM 0.152.1
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/sr2-dlm-sdk"
+          cd "$RUNNER_TEMP/sr2-dlm-sdk"
+          release=https://github.com/AntonKryzhan/DLM/releases/download/v0.152.1
+          archive=DLM-v0.152.1-linux-x86_64.zip
+          curl --fail --location --retry 3 "$release/$archive" --output "$archive"
+          curl --fail --location --retry 3 "$release/SHA256SUMS-v0.152.1.txt" --output checksums.txt
+          grep -F "$archive" checksums.txt | sha256sum --check
+          unzip -q "$archive" -d sdk
+          exe="$(find "$PWD/sdk" -type f -path '*/bin/dlm' -print -quit)"
+          chmod +x "$exe"
+          echo "DLM_EXE=$exe" >> "$GITHUB_ENV"
+      - name: Compare original algorithms and build the complete game
+        run: python3 tools/build_dlm_port.py --test --game --jobs 2
+      - name: Exercise original single-player rendering and save loading
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euxo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' stdbuf -oL -eL ./bin/lin64/StarRuler2.bin --dlm-smoke --no-sound --nojit --verbose 2>&1 | tee obj/dlm/game-smoke.log
+          grep -F 'Star Ruler 2 DLM: original game generated, rendered, saved and reloaded' obj/dlm/game-smoke.log
+          if grep -F 'Star Ruler 2 DLM error:' obj/dlm/game-smoke.log; then exit 1; fi
+      - name: Verify the changed-files patch archive
+        run: |
+          mkdir -p dist
+          python3 - <<'PY'
+          import subprocess
+          from zipfile import ZipFile
+          base = 'beec9bff697ffbebafaeb66d0cba1856a02cb6db'
+          files = subprocess.check_output(['git', 'diff', '--name-only', '--diff-filter=AM', '-z', base, 'HEAD']).decode().strip('\0').split('\0')
+          path = 'dist/StarRuler2-DLM-engine-patch.zip'
+          subprocess.run(['git', 'archive', '--format=zip', f'--output={path}', 'HEAD', *files], check=True)
+          with ZipFile(path) as archive:
+              assert archive.testzip() is None
+              assert {p.filename for p in archive.infolist() if not p.is_dir()} == set(files)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: StarRuler2-DLM-linux-x64-and-source-patch
+          path: |
+            dist/StarRuler2-DLM-engine-patch.zip
+            bin/lin64/StarRuler2.bin
+            obj/dlm/game-smoke.log
+          if-no-files-found: warn
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: microsoft/setup-msbuild@v2
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            curl unzip
+            mingw-w64-ucrt-x86_64-gcc
+      - name: Install DLM and build the native module
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ runner.temp }}\msys64\ucrt64\bin;$env:PATH"
+          $sdk = Join-Path $env:RUNNER_TEMP 'sr2-dlm-sdk'
+          New-Item -ItemType Directory -Force $sdk | Out-Null
+          $release = 'https://github.com/AntonKryzhan/DLM/releases/download/v0.152.1'
+          $name = 'DLM-v0.152.1-windows-x86_64.zip'
+          Invoke-WebRequest "$release/$name" -OutFile "$sdk/$name"
+          Invoke-WebRequest "$release/SHA256SUMS-v0.152.1.txt" -OutFile "$sdk/checksums.txt"
+          $expected = ((Get-Content "$sdk/checksums.txt" | Select-String -SimpleMatch $name).ToString() -split '\s+')[0]
+          if ((Get-FileHash "$sdk/$name" -Algorithm SHA256).Hash -ne $expected) { throw 'SDK checksum mismatch' }
+          Expand-Archive "$sdk/$name" -DestinationPath "$sdk/sdk"
+          $dlm = (Get-ChildItem "$sdk/sdk" -Recurse -Filter dlm.exe | Select-Object -First 1).FullName
+          python tools/build_dlm_port.py --dlm $dlm --test --game
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate the complete original Windows executable
+        shell: pwsh
+        run: |
+          & './bin/win64/Star Ruler 2.exe' --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StarRuler2-DLM-windows-x64
+          path: |
+            bin/win64/*.exe
+            bin/win64/*.dll
+          if-no-files-found: error
