@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = sys.platform == "win32"
@@ -28,7 +29,7 @@ def module(dlm, output, test):
         definition.write_text("LIBRARY sr2_dlm.dll\nEXPORTS\n" + "\n".join(sorted(set(exports))) + "\n")
     if test:
         compiler = os.environ.get("CXX", "g++")
-        flags = ["-std=c++11", "-O2", "-ffp-contract=off", "-I", output,
+        flags = ["-std=gnu++11", "-O2", "-ffp-contract=off", "-I", output,
                  "-I", ROOT / "source/util/include"]
         mesh = ROOT / "source/game/util/mesh_generation.cpp"
         reference = output / "sphere-reference.o"
@@ -63,6 +64,32 @@ def game(output, jobs):
             f"DLM_LIB={output / 'sr2_dlm.a'}", "compile", environment=env)
 
 
+def package_runtime(destination):
+    runtime = "bin/win64" if WINDOWS else "bin/lin64"
+    executable = "Star Ruler 2.exe" if WINDOWS else "StarRuler2.bin"
+    if not (ROOT / runtime / executable).is_file():
+        raise RuntimeError("The complete original game has not been built")
+    files = []
+    for directory in ("data", "scripts", "maps", "mods", "locales", runtime):
+        files.extend(p for p in (ROOT / directory).rglob("*") if p.is_file())
+    launcher = "Star Ruler 2.exe" if WINDOWS else "StarRuler2.sh"
+    files.extend(ROOT / name for name in (launcher, "COPYING", "credits.txt"))
+    files.extend(p for p in (ROOT / "source").rglob("*")
+                 if p.is_file() and p.name.lower().startswith(("license", "copying")))
+    destination = destination.resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for path in sorted(set(files)):
+            archive.write(path, path.relative_to(ROOT))
+    with zipfile.ZipFile(destination) as archive:
+        broken = archive.testzip()
+        if broken:
+            raise RuntimeError(f"Corrupt game archive entry {broken}")
+        for required in (f"{runtime}/{executable}", launcher, "data/game_config.txt", "scripts/server/game_start.as"):
+            archive.getinfo(required)
+    print(f"Verified complete game archive {destination}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build the original Star Ruler 2 with migrated DLM engine modules")
     parser.add_argument("--dlm", default=os.environ.get("DLM_EXE", "dlm"))
@@ -70,6 +97,7 @@ if __name__ == "__main__":
     parser.add_argument("--test", action="store_true")
     parser.add_argument("--game", action="store_true")
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--package", type=Path)
     options = parser.parse_args()
     executable = shutil.which(options.dlm)
     if not executable:
@@ -78,3 +106,5 @@ if __name__ == "__main__":
     module(Path(executable).resolve(), output, options.test)
     if options.game:
         game(output, options.jobs)
+    if options.package:
+        package_runtime(options.package)

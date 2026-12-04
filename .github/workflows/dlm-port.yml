@@ -43,6 +43,8 @@ jobs:
           set -euxo pipefail
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' stdbuf -oL -eL ./bin/lin64/StarRuler2.bin --dlm-smoke --no-sound --nojit --verbose 2>&1 | tee obj/dlm/game-smoke.log
           grep -F 'Star Ruler 2 DLM: original game generated, rendered, saved and reloaded' obj/dlm/game-smoke.log
+          find "$HOME/.starruler2" -name dlm-port-smoke.png -exec cp '{}' obj/dlm/StarRuler2-DLM-gameplay.png \;
+          test -s obj/dlm/StarRuler2-DLM-gameplay.png
           if grep -F 'Star Ruler 2 DLM error:' obj/dlm/game-smoke.log; then exit 1; fi
       - name: Verify the changed-files patch archive
         run: |
@@ -66,6 +68,7 @@ jobs:
             dist/StarRuler2-DLM-engine-patch.zip
             bin/lin64/StarRuler2.bin
             obj/dlm/game-smoke.log
+            obj/dlm/StarRuler2-DLM-gameplay.png
           if-no-files-found: warn
   windows:
     runs-on: windows-latest
@@ -99,7 +102,7 @@ jobs:
           if ((Get-FileHash "$sdk/$name" -Algorithm SHA256).Hash -ne $expected) { throw 'SDK checksum mismatch' }
           Expand-Archive "$sdk/$name" -DestinationPath "$sdk/sdk"
           $dlm = (Get-ChildItem "$sdk/sdk" -Recurse -Filter dlm.exe | Select-Object -First 1).FullName
-          python tools/build_dlm_port.py --dlm $dlm --test --game
+          python tools/build_dlm_port.py --dlm $dlm --test --game --package dist/StarRuler2-DLM-windows-x64.zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate the complete original Windows executable
         shell: pwsh
@@ -109,7 +112,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StarRuler2-DLM-windows-x64
-          path: |
-            bin/win64/*.exe
-            bin/win64/*.dll
+          path: dist/StarRuler2-DLM-windows-x64.zip
           if-no-files-found: error

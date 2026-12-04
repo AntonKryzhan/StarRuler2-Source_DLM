@@ -851,6 +851,8 @@ int main(int argc, char** argv) {
 					initGame();
 				tickGame();
 #ifdef SR2_DLM
+				if(dlmSmoke && dlmSmokeFrames == 49)
+					scripts::takeScreenshot("dlm-port-smoke", false);
 				if(dlmSmoke && ++dlmSmokeFrames == 60) {
 					processing::pause();
 					std::string path = path_join(devices.mods.getGlobalProfile("saves"), "dlm-port-smoke.sr2");
