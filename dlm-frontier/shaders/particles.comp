@@ -95,7 +95,7 @@ void main() {
     float alpha = (0.008 + p.motion.w * p.motion.w * 0.19) * twinkle;
     if (ejecta) {
         size *= 2.2;
-        light = mix(vec3(0.97, 0.16, 0.015), vec3(1.0, 0.86, 0.42), p.motion.z);
+        light = mix(vec3(1.8, 0.27, 0.025), vec3(2.4, 1.57, 0.51), p.motion.z);
         alpha = min(0.70, p.position.w * 0.69);
     }
     particle[id] = p;

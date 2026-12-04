@@ -31,6 +31,7 @@ struct FrontierRenderer {
     VkSurfaceKHR surface;
     VkPhysicalDevice physical;
     VkDevice device;
+    uint32_t particle_count;
     VkQueue queue;
     uint32_t family;
     VkCommandPool commands;
@@ -50,8 +51,12 @@ struct FrontierRenderer {
     VkSwapchainKHR swapchain;
     VkExtent2D extent;
     VkRenderPass pass;
+    VkImage hdr_image;
+    VkDeviceMemory hdr_memory;
+    VkImageView hdr_view;
     VkPipeline sky;
     VkPipeline objects;
+    VkPipeline tone_map;
     ScreenImage *images;
     uint32_t image_count;
     int refresh;
@@ -59,7 +64,7 @@ struct FrontierRenderer {
 };
 
 _Static_assert(sizeof(FrameConstants) == 48, "push constant size");
-_Static_assert(FRONTIER_PARTICLES % FRONTIER_PARTICLE_GROUP == 0, "dispatch covers the exact buffer");
+_Static_assert(FRONTIER_DEFAULT_PARTICLES % FRONTIER_PARTICLE_GROUP == 0, "dispatch covers the exact buffer");
 
 static int vk_ok(VkResult result, const char *operation) {
     if (result == VK_SUCCESS) return 1;
@@ -180,7 +185,7 @@ static int create_device(FrontierRenderer *r) {
     vkGetDeviceQueue(r->device, r->family, 0, &r->queue);
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(r->physical, &props);
-    printf("Vulkan device: %s | %u GPU particles\n", props.deviceName, FRONTIER_PARTICLES);
+    printf("Vulkan device: %s | %u GPU particles\n", props.deviceName, r->particle_count);
     return 1;
 }
 
@@ -213,14 +218,8 @@ static VkShaderModule shader(FrontierRenderer *r, const char *name) {
     return module;
 }
 
-static int storage(FrontierRenderer *r, Storage *out, VkDeviceSize size, VkMemoryPropertyFlags required) {
-    const VkBufferCreateInfo buffer = {
-        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size,
-        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .sharingMode = VK_SHARING_MODE_EXCLUSIVE
-    };
-    if (!vk_ok(vkCreateBuffer(r->device, &buffer, NULL, &out->buffer), "create storage buffer")) return 0;
-    VkMemoryRequirements needs;
-    vkGetBufferMemoryRequirements(r->device, out->buffer, &needs);
+static int allocate_memory(FrontierRenderer *r, VkMemoryRequirements needs,
+                           VkMemoryPropertyFlags required, VkDeviceMemory *memory) {
     VkPhysicalDeviceMemoryProperties available;
     vkGetPhysicalDeviceMemoryProperties(r->physical, &available);
     for (uint32_t i = 0; i < available.memoryTypeCount; ++i) {
@@ -230,11 +229,22 @@ static int storage(FrontierRenderer *r, Storage *out, VkDeviceSize size, VkMemor
             .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
             .allocationSize = needs.size, .memoryTypeIndex = i
         };
-        return vk_ok(vkAllocateMemory(r->device, &allocation, NULL, &out->memory), "allocate storage")
-            && vk_ok(vkBindBufferMemory(r->device, out->buffer, out->memory, 0), "bind storage");
+        return vk_ok(vkAllocateMemory(r->device, &allocation, NULL, memory), "allocate resource memory");
     }
-    fprintf(stderr, "No memory type supports Vulkan storage allocation flags 0x%x\n", required);
+    fprintf(stderr, "No Vulkan memory type supports flags 0x%x\n", required);
     return 0;
+}
+
+static int storage(FrontierRenderer *r, Storage *out, VkDeviceSize size, VkMemoryPropertyFlags required) {
+    const VkBufferCreateInfo buffer = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size,
+        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .sharingMode = VK_SHARING_MODE_EXCLUSIVE
+    };
+    if (!vk_ok(vkCreateBuffer(r->device, &buffer, NULL, &out->buffer), "create storage buffer")) return 0;
+    VkMemoryRequirements needs;
+    vkGetBufferMemoryRequirements(r->device, out->buffer, &needs);
+    return allocate_memory(r, needs, required, &out->memory)
+        && vk_ok(vkBindBufferMemory(r->device, out->buffer, out->memory, 0), "bind storage");
 }
 
 static void destroy_storage(VkDevice device, Storage allocation) {
@@ -246,8 +256,8 @@ static const VkShaderStageFlags frame_stages =
     VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
 static int create_bindings(FrontierRenderer *r) {
-    const VkDeviceSize draw_bytes = (FRONTIER_DRAW_LIMIT + FRONTIER_PARTICLES) * sizeof(FrontierDraw);
-    const VkDeviceSize particle_bytes = FRONTIER_PARTICLES * 8 * sizeof(float);
+    const VkDeviceSize draw_bytes = (FRONTIER_DRAW_LIMIT + r->particle_count) * sizeof(FrontierDraw);
+    const VkDeviceSize particle_bytes = r->particle_count * 8 * sizeof(float);
     const VkMemoryPropertyFlags mapped_flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     if (!storage(r, &r->draws, draw_bytes, mapped_flags)) return 0;
     if (!storage(r, &r->particles, particle_bytes, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) return 0;
@@ -256,10 +266,11 @@ static int create_bindings(FrontierRenderer *r) {
     r->mapped = mapped;
     const VkDescriptorSetLayoutBinding bindings[] = {
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT, NULL},
-        {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}
+        {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {2, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL}
     };
     const VkDescriptorSetLayoutCreateInfo bind_info = {
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 2, .pBindings = bindings
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 3, .pBindings = bindings
     };
     if (!vk_ok(vkCreateDescriptorSetLayout(r->device, &bind_info, NULL, &r->bindings), "create bindings"))
         return 0;
@@ -269,10 +280,12 @@ static int create_bindings(FrontierRenderer *r) {
         .pSetLayouts = &r->bindings, .pushConstantRangeCount = 1, .pPushConstantRanges = &controls
     };
     if (!vk_ok(vkCreatePipelineLayout(r->device, &layout, NULL, &r->layout), "create pipeline layout")) return 0;
-    const VkDescriptorPoolSize slots = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2};
+    const VkDescriptorPoolSize slots[] = {
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2}, {VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 1}
+    };
     const VkDescriptorPoolCreateInfo pool = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1,
-        .poolSizeCount = 1, .pPoolSizes = &slots
+        .poolSizeCount = 2, .pPoolSizes = slots
     };
     if (!vk_ok(vkCreateDescriptorPool(r->device, &pool, NULL, &r->descriptors), "create descriptor pool")) return 0;
     const VkDescriptorSetAllocateInfo alloc = {
@@ -333,6 +346,7 @@ static int create_commands(FrontierRenderer *r) {
 static void destroy_swapchain(FrontierRenderer *r) {
     if (r->sky) vkDestroyPipeline(r->device, r->sky, NULL);
     if (r->objects) vkDestroyPipeline(r->device, r->objects, NULL);
+    if (r->tone_map) vkDestroyPipeline(r->device, r->tone_map, NULL);
     for (uint32_t i = 0; i < r->image_count; ++i) {
         ScreenImage *image = &r->images[i];
         if (image->framebuffer) vkDestroyFramebuffer(r->device, image->framebuffer, NULL);
@@ -340,10 +354,17 @@ static void destroy_swapchain(FrontierRenderer *r) {
         if (image->done) vkDestroySemaphore(r->device, image->done, NULL);
     }
     free(r->images);
+    if (r->hdr_view) vkDestroyImageView(r->device, r->hdr_view, NULL);
+    if (r->hdr_image) vkDestroyImage(r->device, r->hdr_image, NULL);
+    if (r->hdr_memory) vkFreeMemory(r->device, r->hdr_memory, NULL);
     if (r->pass) vkDestroyRenderPass(r->device, r->pass, NULL);
     if (r->swapchain) vkDestroySwapchainKHR(r->device, r->swapchain, NULL);
     r->sky = VK_NULL_HANDLE;
     r->objects = VK_NULL_HANDLE;
+    r->tone_map = VK_NULL_HANDLE;
+    r->hdr_view = VK_NULL_HANDLE;
+    r->hdr_image = VK_NULL_HANDLE;
+    r->hdr_memory = VK_NULL_HANDLE;
     r->pass = VK_NULL_HANDLE;
     r->swapchain = VK_NULL_HANDLE;
     r->images = NULL;
@@ -380,35 +401,108 @@ static uint32_t extent_between(uint32_t value, uint32_t minimum, uint32_t maximu
     return value;
 }
 
-static int render_pass(FrontierRenderer *r, VkFormat format) {
-    const VkAttachmentDescription target = {
-        .format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-        .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+static const VkFormat hdr_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+static int render_pass(FrontierRenderer *r, VkFormat surface_format) {
+    const VkAttachmentDescription targets[] = {
+        {
+            .format = hdr_format, .samples = VK_SAMPLE_COUNT_1_BIT,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+        },
+        {
+            .format = surface_format, .samples = VK_SAMPLE_COUNT_1_BIT,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+        }
     };
-    const VkAttachmentReference paint = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-    const VkSubpassDescription subpass = {
-        .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
-        .colorAttachmentCount = 1, .pColorAttachments = &paint
+    const VkAttachmentReference scene = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    const VkAttachmentReference hdr = {0, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    const VkAttachmentReference surface = {1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    const VkSubpassDescription subpasses[] = {
+        {
+            .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
+            .colorAttachmentCount = 1, .pColorAttachments = &scene
+        },
+        {
+            .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
+            .inputAttachmentCount = 1, .pInputAttachments = &hdr,
+            .colorAttachmentCount = 1, .pColorAttachments = &surface
+        }
     };
-    const VkSubpassDependency dependency = {
-        .srcSubpass = VK_SUBPASS_EXTERNAL, .dstSubpass = 0,
-        .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+    const VkSubpassDependency dependencies[] = {
+        {
+            .srcSubpass = VK_SUBPASS_EXTERNAL, .dstSubpass = 0,
+            .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+        },
+        {
+            .srcSubpass = 0, .dstSubpass = 1,
+            .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT,
+            .dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT
+        },
+        {
+            .srcSubpass = VK_SUBPASS_EXTERNAL, .dstSubpass = 1,
+            .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+        }
     };
     const VkRenderPassCreateInfo settings = {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
-        .attachmentCount = 1, .pAttachments = &target,
-        .subpassCount = 1, .pSubpasses = &subpass,
-        .dependencyCount = 1, .pDependencies = &dependency
+        .attachmentCount = 2, .pAttachments = targets,
+        .subpassCount = 2, .pSubpasses = subpasses,
+        .dependencyCount = 3, .pDependencies = dependencies
     };
-    return vk_ok(vkCreateRenderPass(r->device, &settings, NULL, &r->pass), "create render pass");
+    return vk_ok(vkCreateRenderPass(r->device, &settings, NULL, &r->pass), "create HDR render pass");
+}
+
+static int hdr_target(FrontierRenderer *r) {
+    VkFormatProperties format;
+    vkGetPhysicalDeviceFormatProperties(r->physical, hdr_format, &format);
+    const VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+    if ((format.optimalTilingFeatures & needed) != needed) {
+        fprintf(stderr, "FP16 color attachments with blending are unavailable\n");
+        return 0;
+    }
+    const VkImageCreateInfo image = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+        .format = hdr_format, .extent = {r->extent.width, r->extent.height, 1},
+        .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
+    };
+    if (!vk_ok(vkCreateImage(r->device, &image, NULL, &r->hdr_image), "create FP16 color image")) return 0;
+    VkMemoryRequirements requirements;
+    vkGetImageMemoryRequirements(r->device, r->hdr_image, &requirements);
+    if (!allocate_memory(r, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &r->hdr_memory)
+        || !vk_ok(vkBindImageMemory(r->device, r->hdr_image, r->hdr_memory, 0), "bind FP16 image")) return 0;
+    const VkImageViewCreateInfo view = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = r->hdr_image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = hdr_format,
+        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}
+    };
+    if (!vk_ok(vkCreateImageView(r->device, &view, NULL, &r->hdr_view), "create FP16 image view")) return 0;
+    const VkDescriptorImageInfo input = {
+        .imageView = r->hdr_view, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    };
+    const VkWriteDescriptorSet binding = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = r->resources,
+        .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+        .pImageInfo = &input
+    };
+    vkUpdateDescriptorSets(r->device, 1, &binding, 0, NULL);
+    return 1;
 }
 
 static int graphics_pipeline(FrontierRenderer *r, const char *vert, const char *frag,
-                             VkBool32 translucent, VkPipeline *out) {
+                             VkBool32 translucent, uint32_t subpass, VkBool32 srgb, VkPipeline *out) {
     const VkShaderModule vs = shader(r, vert);
     const VkShaderModule fs = shader(r, frag);
     if (!vs || !fs) {
@@ -416,11 +510,14 @@ static int graphics_pipeline(FrontierRenderer *r, const char *vert, const char *
         if (fs) vkDestroyShaderModule(r->device, fs, NULL);
         return 0;
     }
+    const VkSpecializationMapEntry color_space = {0, 0, sizeof(srgb)};
+    const VkSpecializationInfo specialization = {1, &color_space, sizeof(srgb), &srgb};
     const VkPipelineShaderStageCreateInfo stages[] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
          .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vs, .pName = "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-         .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fs, .pName = "main"}
+         .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fs, .pName = "main",
+         .pSpecializationInfo = subpass == 1 ? &specialization : NULL}
     };
     const VkPipelineVertexInputStateCreateInfo inputs = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
@@ -459,7 +556,7 @@ static int graphics_pipeline(FrontierRenderer *r, const char *vert, const char *
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .stageCount = 2, .pStages = stages, .pVertexInputState = &inputs, .pInputAssemblyState = &assembly,
         .pViewportState = &view, .pRasterizationState = &raster, .pMultisampleState = &samples,
-        .pColorBlendState = &blend, .layout = r->layout, .renderPass = r->pass
+        .pColorBlendState = &blend, .layout = r->layout, .renderPass = r->pass, .subpass = subpass
     };
     const VkResult result = vkCreateGraphicsPipelines(r->device, VK_NULL_HANDLE, 1, &settings, NULL, out);
     vkDestroyShaderModule(r->device, fs, NULL);
@@ -492,9 +589,10 @@ static int swap_images(FrontierRenderer *r, VkFormat format) {
             success = 0;
             break;
         }
+        const VkImageView attachments[] = {r->hdr_view, screens[i].view};
         const VkFramebufferCreateInfo settings = {
             .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = r->pass,
-            .attachmentCount = 1, .pAttachments = &screens[i].view,
+            .attachmentCount = 2, .pAttachments = attachments,
             .width = r->extent.width, .height = r->extent.height, .layers = 1
         };
         if (!vk_ok(vkCreateFramebuffer(r->device, &settings, NULL, &screens[i].framebuffer), "create framebuffer")
@@ -543,9 +641,12 @@ static int refresh_swapchain(FrontierRenderer *r) {
     };
     const VkResult result = vkCreateSwapchainKHR(r->device, &settings, NULL, &r->swapchain);
     if (result == VK_ERROR_OUT_OF_DATE_KHR) return 0;
-    if (!vk_ok(result, "create swapchain") || !render_pass(r, format.format)
-        || !graphics_pipeline(r, "sky.vert", "sky.frag", VK_FALSE, &r->sky)
-        || !graphics_pipeline(r, "objects.vert", "objects.frag", VK_TRUE, &r->objects)
+    const VkBool32 srgb = format.format == VK_FORMAT_B8G8R8A8_SRGB
+        || format.format == VK_FORMAT_R8G8B8A8_SRGB || format.format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
+    if (!vk_ok(result, "create swapchain") || !render_pass(r, format.format) || !hdr_target(r)
+        || !graphics_pipeline(r, "sky.vert", "sky.frag", VK_FALSE, 0, srgb, &r->sky)
+        || !graphics_pipeline(r, "objects.vert", "objects.frag", VK_TRUE, 0, srgb, &r->objects)
+        || !graphics_pipeline(r, "sky.vert", "tonemap.frag", VK_FALSE, 1, srgb, &r->tone_map)
         || !swap_images(r, format.format)) return -1;
     r->refresh = 0;
     return 1;
@@ -575,7 +676,7 @@ static int encode_frame(FrontierRenderer *r, uint32_t image, uint32_t count, Fro
                          0, 1, &prior_particles, 0, NULL, 0, NULL);
     vkCmdBindPipeline(r->command, VK_PIPELINE_BIND_POINT_COMPUTE, r->compute);
     vkCmdBindDescriptorSets(r->command, VK_PIPELINE_BIND_POINT_COMPUTE, r->layout, 0, 1, &r->resources, 0, NULL);
-    vkCmdDispatch(r->command, FRONTIER_PARTICLES / FRONTIER_PARTICLE_GROUP, 1, 1);
+    vkCmdDispatch(r->command, r->particle_count / FRONTIER_PARTICLE_GROUP, 1, 1);
     const VkMemoryBarrier particle_positions = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT
@@ -594,16 +695,20 @@ static int encode_frame(FrontierRenderer *r, uint32_t image, uint32_t count, Fro
     vkCmdDraw(r->command, 3, 1, 0, 0);
     vkCmdBindPipeline(r->command, VK_PIPELINE_BIND_POINT_GRAPHICS, r->objects);
     vkCmdBindDescriptorSets(r->command, VK_PIPELINE_BIND_POINT_GRAPHICS, r->layout, 0, 1, &r->resources, 0, NULL);
-    vkCmdDraw(r->command, 6, FRONTIER_PARTICLES, 0, FRONTIER_DRAW_LIMIT);
+    vkCmdDraw(r->command, 6, r->particle_count, 0, FRONTIER_DRAW_LIMIT);
     if (count) vkCmdDraw(r->command, 6, count, 0, 0);
+    vkCmdNextSubpass(r->command, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(r->command, VK_PIPELINE_BIND_POINT_GRAPHICS, r->tone_map);
+    vkCmdDraw(r->command, 3, 1, 0, 0);
     vkCmdEndRenderPass(r->command);
     return vk_ok(vkEndCommandBuffer(r->command), "end command buffer");
 }
 
-FrontierRenderer *renderer_create(SDL_Window *window, const char *shader_directory) {
+FrontierRenderer *renderer_create(SDL_Window *window, const char *shader_directory, uint32_t particle_count) {
     FrontierRenderer *r = calloc(1, sizeof(*r));
     if (!r) return NULL;
     r->window = window;
+    r->particle_count = particle_count;
     r->refresh = 1;
     r->reset_particles = 1;
     if (SDL_strlcpy(r->shaders, shader_directory, sizeof(r->shaders)) >= sizeof(r->shaders)

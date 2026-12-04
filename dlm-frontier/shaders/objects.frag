@@ -32,7 +32,8 @@ vec4 globe(float radius) {
     if (radius > 0.55) return vec4(atmosphere * 1.3, min(0.78, halo + limb * 0.45) * tint.a);
     vec2 sphere = local / 0.55;
     vec3 n = vec3(sphere, sqrt(max(0.0, 1.0 - dot(sphere, sphere))));
-    float lambert = max(0.0, dot(n, normalize(vec3(-0.49, -0.60, 0.62))));
+    vec3 sun = normalize(vec3(-0.49, -0.60, 0.62));
+    float lambert = max(0.0, dot(n, sun));
     vec2 surface = sphere * 3.2;
     surface.x += style.y * 29.0 + frame.clock.x * 0.035;
     float matter = noise(surface) * 0.55 + noise(surface * 2.31 + 53.0) * 0.30
@@ -42,7 +43,10 @@ vec4 globe(float radius) {
                     smoothstep(0.32, 0.70, matter * 0.83 + strata * 0.17));
     float cloud = smoothstep(0.47, 0.83, noise(surface * 1.8 + 0.38 + frame.clock.x * 0.065));
     vec3 shaded = (rock + cloud * vec3(0.19, 0.24, 0.25)) * (0.11 + 0.89 * lambert);
-    return vec4(shaded + atmosphere, tint.a * (1.0 - smoothstep(0.53, 0.55, radius) * 0.24));
+    float ocean = 1.0 - smoothstep(0.41, 0.54, matter);
+    float reflected = pow(max(0.0, dot(reflect(-sun, n), vec3(0, 0, 1))), 38.0);
+    vec3 glitter = reflected * ocean * vec3(1.8, 2.5, 3.2);
+    return vec4(shaded + glitter + atmosphere, tint.a * (1.0 - smoothstep(0.53, 0.55, radius) * 0.24));
 }
 
 void main() {
@@ -77,6 +81,6 @@ void main() {
     } else {
         float wave = exp(-46.0 * abs(radius - (1.0 - style.y) * 0.88 - 0.07));
         float nucleus = exp(-44.0 * radius * radius) * style.y;
-        output_color = vec4(tint.rgb + 0.62 * nucleus, tint.a * (wave * 0.64 + nucleus));
+        output_color = vec4(tint.rgb * (1.45 + 2.6 * nucleus), tint.a * (wave * 0.64 + nucleus));
     }
 }

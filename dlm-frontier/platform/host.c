@@ -28,6 +28,18 @@ uint32_t frontier_smoke_frames(void) {
     return *end == '\0' && count <= 1200 ? (uint32_t)count : 0;
 }
 
+static uint32_t graphics_particle_count(void) {
+    const char *config = SDL_getenv("DLM_FRONTIER_PARTICLES");
+    if (!config || !*config) return FRONTIER_DEFAULT_PARTICLES;
+    char *end = NULL;
+    const unsigned long count = strtoul(config, &end, 10);
+    if (*end || count < 4096 || count > FRONTIER_MAX_PARTICLES || count % FRONTIER_PARTICLE_GROUP) {
+        fprintf(stderr, "DLM_FRONTIER_PARTICLES must be a multiple of 128 from 4096 to 1048576\n");
+        return 0;
+    }
+    return (uint32_t)count;
+}
+
 int32_t frontier_boot(void) {
     SDL_SetMainReady();
     SDL_SetHint(SDL_HINT_APP_NAME, "DLM Frontier");
@@ -50,7 +62,9 @@ int32_t frontier_boot(void) {
     int length = snprintf(shader_directory, sizeof(shader_directory), "%sshaders", base);
     SDL_free(base);
     if (length < 0 || (size_t)length >= sizeof(shader_directory)) return 0;
-    renderer = renderer_create(window, shader_directory);
+    const uint32_t particles = graphics_particle_count();
+    if (!particles) return 0;
+    renderer = renderer_create(window, shader_directory, particles);
     if (!renderer) return 0;
     save_dir = SDL_GetPrefPath("DLM", "Frontier");
     if (!save_dir) fprintf(stderr, "Save directory: %s\n", SDL_GetError());

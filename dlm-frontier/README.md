@@ -22,4 +22,4 @@ python3 build.py --dlm /path/to/DLM/bin/dlm --test
 
 On Windows use UCRT64 with the corresponding SDL2, Vulkan and glslang packages. Run the generated `build/dlm-frontier.exe` next to its `shaders` directory and the bundled runtime DLLs.
 
-The `native` DLM code owns the fixed-step simulation, AI, controls, render commands and versioned save data. SDL2 supplies window and input access. Vulkan compute advances 65,536 particles, and the graphics pipelines draw the procedural star field, planets and tactical map. The original C++ hex-grid logic used as a reference is credited in [THIRD_PARTY.txt](THIRD_PARTY.txt).
+The `native` DLM code owns the fixed-step simulation, AI, controls, render commands and versioned save data. SDL2 supplies window and input access. Vulkan compute advances 65,536 particles by default. Set DLM_FRONTIER_PARTICLES to a multiple of 128 from 4096 to 1048576 to tune density. The graphics pipelines draw the procedural star field, planets and tactical map into an FP16 HDR target and tone-map the result for display. The original C++ hex-grid logic used as a reference is credited in [THIRD_PARTY.txt](THIRD_PARTY.txt).

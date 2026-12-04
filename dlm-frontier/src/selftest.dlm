@@ -86,10 +86,24 @@ native {
         assert(world.tick == 300);
     }
 
+    fn test_campaign() -> Unit {
+        let mut world: Galaxy = new_galaxy(882077);
+        for i in 0..6000 {
+            if i % 37 == 0 { choose_orders(&mut world, 1, 1); }
+            tick_world(&mut world);
+            if world.winner != 0 { break; }
+        }
+        assert(world.winner == 1);
+        assert(holdings(&world, 1) >= 24);
+        assert(world.tick > 300);
+        print("Frontier: complete campaign reached victory");
+    }
+
     fn main() -> Unit {
         test_grid();
         test_flight_and_restore();
         test_victory();
+        test_campaign();
         print("Frontier: grid, flight, local AI, save replay and victory OK");
     }
 }

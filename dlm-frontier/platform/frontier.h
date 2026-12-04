@@ -8,7 +8,8 @@ typedef struct SDL_Window SDL_Window;
 
 enum {
     FRONTIER_DRAW_LIMIT = 512,
-    FRONTIER_PARTICLES = 65536,
+    FRONTIER_DEFAULT_PARTICLES = 65536,
+    FRONTIER_MAX_PARTICLES = 1048576,
     FRONTIER_PARTICLE_GROUP = 128
 };
 
@@ -34,7 +35,7 @@ typedef struct {
 
 typedef struct FrontierRenderer FrontierRenderer;
 
-FrontierRenderer *renderer_create(SDL_Window *window, const char *shader_directory);
+FrontierRenderer *renderer_create(SDL_Window *window, const char *shader_directory, uint32_t particle_count);
 int renderer_frame(FrontierRenderer *renderer, const FrontierDraw *draws, size_t count, FrontierFrame frame);
 void renderer_destroy(FrontierRenderer *renderer);
 

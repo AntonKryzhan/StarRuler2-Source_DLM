@@ -11,7 +11,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
-SHADERS = ("sky.vert", "sky.frag", "objects.vert", "objects.frag", "particles.comp")
+SHADERS = ("sky.vert", "sky.frag", "objects.vert", "objects.frag", "particles.comp", "tonemap.frag")
 
 
 def command(*args, environment=None):
