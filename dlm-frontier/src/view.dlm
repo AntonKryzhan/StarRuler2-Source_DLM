@@ -35,6 +35,15 @@ native {
         y: F64;
     }
 
+    record OrbitalBody repr(C) {
+        x: F64;
+        y: F64;
+        extent: F64;
+        orbit: F64;
+        material: U32;
+        phase: F32;
+    }
+
     fn team_color(owner: U32) -> Color {
         if owner == 1 { return Color(0.13, 0.76, 1.0); }
         if owner == 2 { return Color(1.0, 0.32, 0.17); }
@@ -45,6 +54,23 @@ native {
         let r: F32 = cast<F32>(radius);
         push(draws, Draw(cast<F32>(x), cast<F32>(y), r, r, color.red, color.green,
             color.blue, alpha, kind, 1.0, 0.0, phase));
+    }
+
+    fn planet_color(material: U32) -> Color {
+        if material == 0 { return Color(0.10, 0.48, 0.82); }
+        if material == 1 { return Color(0.69, 0.36, 0.19); }
+        if material == 2 { return Color(0.94, 0.66, 0.38); }
+        if material == 3 { return Color(0.55, 0.80, 0.93); }
+        return Color(0.34, 0.16, 0.21);
+    }
+
+    fn draw_planet(draws: &mut Buffer<Draw>, x: F64, y: F64, extent: F64,
+                   material: U32, phase: F32, direction_x: F64, direction_y: F64) -> Unit {
+        let color: Color = planet_color(material);
+        let radius: F32 = cast<F32>(extent);
+        push(draws, Draw(cast<F32>(x), cast<F32>(y), radius, radius, color.red, color.green,
+            color.blue, 1.0, 0.0, cast<F32>(direction_x), cast<F32>(direction_y),
+            cast<F32>(material) + phase));
     }
 
     fn curve_line(draws: &mut Buffer<Draw>, ax: F64, ay: F64, bx: F64, by: F64, color: Color, alpha: F32, width: F32, phase: F32) -> Unit {
@@ -107,8 +133,9 @@ native {
             let star: Star = world.stars[i];
             let tint: Color = team_color(star.owner);
             let size: F64 = 0.044 + cast<F64>(star.level) * 0.004 + cast<F64>(star.yield_rate) * 0.002;
-            let surface: F32 = cast<F32>(frontier_hash(world.seed ^ cast<U32>(i)) % 1024) / 1024.0;
-            disc(draws, star.x, star.y, size * 2.0, tint, 0.70, 0.0, surface);
+            let body_seed: U32 = frontier_hash(world.seed ^ cast<U32>(i));
+            let surface: F32 = cast<F32>((body_seed >> 8) % 1024) / 1024.0;
+            draw_planet(draws, star.x, star.y, size * 1.68, body_seed % 5, surface, 1.0, 0.0);
             if star.owner != 0 {
                 disc(draws, star.x, star.y, size * 1.75, tint, 0.76, 4.0,
                     cast<F32>(lesser(star.ships, 160)) / 160.0);
@@ -140,6 +167,91 @@ native {
                 screen_bar(draws, -0.46, 0.94, 0.46 * cast<F32>(world.hold) / 300.0, 0.010, team_color(claimant), 0.88);
             }
         }
+    }
+
+    fn system_seed(world: &Galaxy, system: USize) -> U32 {
+        return frontier_hash(world.seed ^ wrapping_mul(cast<U32>(system + 1), U32(2246822519)));
+    }
+
+    fn planet_count(seed: U32) -> USize { return 4 + cast<USize>(seed % 3); }
+    fn no_planet() -> USize { return 6; }
+
+    fn system_planet(seed: U32, index: USize, time: F64) -> OrbitalBody {
+        let variation: U32 = frontier_hash(seed ^ cast<U32>(index + 891));
+        let phase: F32 = cast<F32>(variation % 1024) / 1024.0;
+        let material: U32 = (seed % 5 + cast<U32>(index)) % 5;
+        let radius: F64 = 0.37 + cast<F64>(index) * 0.213;
+        let spread: F64 = cast<F64>((seed >> 11) % 8192) / 8192.0 * 6.28318530718;
+        let period: F64 = radius * sqrt(radius);
+        let angle: F64 = spread + cast<F64>(index) * 2.3999632297
+            + (cast<F64>(phase) - 0.5) * 0.24 + time * 0.031 / period;
+        let mut extent: F64 = 0.113 + cast<F64>(phase) * 0.036;
+        if material == 2 { extent = extent * 1.33; }
+        return OrbitalBody(cos(angle) * radius, sin(angle) * radius * 0.62,
+            extent, radius, material, phase);
+    }
+
+    fn orbital_guide(draws: &mut Buffer<Draw>, radius: F64, phase: F32) -> Unit {
+        let extent: F32 = cast<F32>(radius);
+        push(draws, Draw(0.0, 0.0, extent * 1.055, extent * 0.6541,
+            0.38, 0.54, 0.74, 0.35, 8.0, 1.0, 0.0, phase));
+    }
+
+    fn planetary_ring(draws: &mut Buffer<Draw>, body: OrbitalBody, kind: F32) -> Unit {
+        let radius: F32 = cast<F32>(body.extent);
+        push(draws, Draw(cast<F32>(body.x), cast<F32>(body.y), radius * 1.31, radius * 0.46,
+            0.68, 0.56, 0.42, 0.92, kind, 0.960, -0.280, body.phase));
+    }
+
+    fn draw_orbital_body(draws: &mut Buffer<Draw>, body: OrbitalBody, light_x: F64, light_y: F64) -> Unit {
+        if body.material == 2 { planetary_ring(draws, body, 9.0); }
+        draw_planet(draws, body.x, body.y, body.extent, body.material, body.phase, light_x, light_y);
+        if body.material == 2 { planetary_ring(draws, body, 10.0); }
+    }
+
+    fn draw_system(draws: &mut Buffer<Draw>, seed: U32, time: F64, focused: USize) -> Unit {
+        resize(draws, 0);
+        let total: USize = planet_count(seed);
+        if focused < total {
+            let mut globe: OrbitalBody = system_planet(seed, focused, time);
+            globe.x = 0.09;
+            globe.y = 0.0;
+            globe.extent = 1.04;
+            draw_orbital_body(draws, globe, 0.960, 0.280);
+            return;
+        }
+
+        for index in 0..total {
+            let body: OrbitalBody = system_planet(seed, index, time);
+            orbital_guide(draws, body.orbit, body.phase);
+        }
+        let star_phase: F32 = cast<F32>(seed % 1024) / 1024.0;
+        let mut star_color: Color = Color(1.0, 0.59, 0.25);
+        if seed % 3 == 1 { star_color = Color(0.42, 0.69, 1.0); }
+        if seed % 3 == 2 { star_color = Color(1.0, 0.44, 0.19); }
+        disc(draws, 0.0, 0.0, 0.366, star_color, 1.0, 7.0, star_phase);
+        for index in 0..total {
+            let body: OrbitalBody = system_planet(seed, index, time);
+            let projected: F64 = sqrt(body.x * body.x + body.y * body.y);
+            draw_orbital_body(draws, body, body.x / projected, body.y / projected);
+        }
+    }
+
+    fn select_planet(seed: U32, time: F64, pointer: Pointer) -> USize {
+        let mut selected: USize = no_planet();
+        let mut minimum: F64 = 10.0;
+        for i in 0..planet_count(seed) {
+            let body: OrbitalBody = system_planet(seed, i, time);
+            let dx: F64 = body.x - pointer.x;
+            let dy: F64 = body.y - pointer.y;
+            let distance: F64 = dx * dx + dy * dy;
+            let radius: F64 = body.extent * 0.73;
+            if distance < radius * radius && distance < minimum {
+                selected = i;
+                minimum = distance;
+            }
+        }
+        return selected;
     }
 
     fn visible_scale(camera: &Camera, aspect: F64) -> F64 {

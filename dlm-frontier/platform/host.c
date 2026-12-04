@@ -13,12 +13,14 @@
 
 _Static_assert(sizeof(FrontierDraw) == 48, "std430 draw stride");
 _Static_assert(sizeof(FrontierEvent) == 16, "DLM input ABI");
-_Static_assert(sizeof(FrontierFrame) == 40, "DLM frame ABI");
+_Static_assert(sizeof(FrontierFrame) == 44, "DLM frame ABI");
 
 static SDL_Window *window;
 static FrontierRenderer *renderer;
 static char *save_dir;
 static char caption[368];
+static uint32_t smoke_limit;
+static uint32_t smoke_presented;
 
 uint32_t frontier_smoke_frames(void) {
     const char *config = SDL_getenv("DLM_FRONTIER_SMOKE");
@@ -47,7 +49,9 @@ int32_t frontier_boot(void) {
         fprintf(stderr, "SDL initialization: %s\n", SDL_GetError());
         return 0;
     }
-    const int smoke = frontier_smoke_frames() > 0;
+    smoke_limit = frontier_smoke_frames();
+    smoke_presented = 0;
+    const int smoke = smoke_limit > 0;
     window = SDL_CreateWindow("DLM Frontier", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         smoke ? 640 : 1320, smoke ? 400 : 800,
         SDL_WINDOW_VULKAN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE);
@@ -108,7 +112,7 @@ FrontierEvent frontier_poll(void) {
         if (event.type == SDL_QUIT) return (FrontierEvent){.kind = 1};
         if (event.type == SDL_MOUSEBUTTONDOWN) {
             if (event.button.button == SDL_BUTTON_LEFT)
-                return pointer_event(2, 0, event.button.x, event.button.y);
+                return pointer_event(event.button.clicks >= 2 ? 13 : 2, 0, event.button.x, event.button.y);
             if (event.button.button == SDL_BUTTON_RIGHT)
                 return pointer_event(3, 0, event.button.x, event.button.y);
         }
@@ -128,7 +132,8 @@ FrontierEvent frontier_poll(void) {
         }
         if (event.key.repeat) continue;
         switch (event.key.keysym.sym) {
-            case SDLK_ESCAPE: return (FrontierEvent){.kind = 1};
+            case SDLK_ESCAPE: return (FrontierEvent){.kind = 12};
+            case SDLK_TAB:    return (FrontierEvent){.kind = 11};
             case SDLK_SPACE:  return (FrontierEvent){.kind = 5};
             case SDLK_u:      return (FrontierEvent){.kind = 6};
             case SDLK_F5:     return (FrontierEvent){.kind = 7};
@@ -140,6 +145,13 @@ FrontierEvent frontier_poll(void) {
     return (FrontierEvent){0};
 }
 
+static void display_caption(const char *next) {
+    if (strcmp(caption, next) != 0) {
+        SDL_strlcpy(caption, next, sizeof(caption));
+        SDL_SetWindowTitle(window, caption);
+    }
+}
+
 void frontier_caption(uint32_t owned, uint32_t rival, uint32_t ships, uint32_t stock,
                       uint32_t level, uint32_t state, uint32_t selection) {
     char next[sizeof(caption)];
@@ -148,22 +160,41 @@ void frontier_caption(uint32_t owned, uint32_t rival, uint32_t ships, uint32_t s
     if (state == 2) phase = "Defeat";
     if (state == 3) phase = "Paused";
     if (selection) {
-        snprintf(next, sizeof(next), "DLM Frontier | %s | Lumen %u : %u Vesper | System %u  Ships %u  Stock %u  Tier %u | RMB send | U upgrade",
+        snprintf(next, sizeof(next), "DLM Frontier | %s | Lumen %u : %u Vesper | System %u  Ships %u  Stock %u  Tier %u | Tab inspect | RMB send | U upgrade",
                  phase, owned, rival, selection, ships, stock, level);
     } else {
         snprintf(next, sizeof(next), "DLM Frontier | %s | Lumen %u : %u Vesper | LMB select | Space pause | F5 save | F9 load | N new",
                  phase, owned, rival);
     }
-    if (strcmp(caption, next) != 0) {
-        SDL_strlcpy(caption, next, sizeof(caption));
-        SDL_SetWindowTitle(window, caption);
+    display_caption(next);
+}
+
+void frontier_system_caption(uint32_t selection, uint32_t total, uint32_t focused, uint32_t material) {
+    static const char *names[] = {
+        "Ocean world", "Rocky desert", "Banded gas giant", "Glacial world", "Volcanic world"
+    };
+    char next[sizeof(caption)];
+    if (focused && material < sizeof(names) / sizeof(*names)) {
+        snprintf(next, sizeof(next), "DLM Frontier | System %u | Planet %u / %u | %s | Tab or Esc: system view",
+                 selection, focused, total, names[material]);
+    } else {
+        snprintf(next, sizeof(next), "DLM Frontier | System %u | %u planets | Simulation paused | Click a planet | Tab or Esc: galaxy",
+                 selection, total);
     }
+    display_caption(next);
 }
 
 int32_t frontier_present(const FrontierDraw *draws, size_t count, FrontierFrame frame) {
     if (count > FRONTIER_DRAW_LIMIT || (count > 0 && !draws)) return -1;
     const int result = renderer_frame(renderer, draws, count, frame);
     if (result == 0) SDL_Delay(12);
+    if (result > 0 && smoke_limit >= 12 && ++smoke_presented == 4) {
+        SDL_Event tab = {0};
+        tab.type = SDL_KEYDOWN;
+        tab.key.state = SDL_PRESSED;
+        tab.key.keysym.sym = SDLK_TAB;
+        if (SDL_PushEvent(&tab) != 1) return -1;
+    }
     return result;
 }
 

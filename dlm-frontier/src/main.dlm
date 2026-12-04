@@ -25,6 +25,7 @@ native {
         flash_period: F32;
         seed: F32;
         reset: U32;
+        inspection: U32;
     }
 
     extern "C" fn frontier_boot() -> I32 from "frontier.platform";
@@ -34,6 +35,7 @@ native {
     extern "C" fn frontier_aspect() -> F64 from "frontier.platform";
     extern "C" fn frontier_smoke_frames() -> U32 from "frontier.platform";
     extern "C" fn frontier_caption(owned: U32, rival: U32, ships: U32, stock: U32, level: U32, state: U32, selection: U32) -> Unit from "frontier.platform";
+    extern "C" fn frontier_system_caption(selection: U32, total: U32, focused: U32, material: U32) -> Unit from "frontier.platform";
     extern "C" fn frontier_present(items: Ptr<Draw>, count: USize, frame: RenderFrame) -> I32 from "frontier.platform";
     extern "C" fn frontier_save(bytes: Ptr<U8>, count: USize) -> I32 from "frontier.platform";
     extern "C" fn frontier_load(bytes: Ptr<U8>, capacity: USize) -> USize from "frontier.platform";
@@ -80,6 +82,11 @@ native {
         let mut selected: USize = 7;
         let mut draws: Buffer<Draw> = buffer<Draw>(0);
         let mut camera: Camera = Camera(0.0, 0.0, 1.0);
+        let mut map_camera: Camera = camera;
+        let mut system_camera: Camera = camera;
+        let mut inspecting: Bool = false;
+        let mut focused: USize = no_planet();
+        let mut orbit_time: F64 = 0.0;
         let mut previous: U64 = frontier_clock();
         let mut accumulator: U64 = 0;
         let mut animation_time: F32 = 0.0;
@@ -88,6 +95,7 @@ native {
         let mut running: Bool = true;
         let smoke: U32 = frontier_smoke_frames();
         let mut rendered: U32 = 0;
+        let mut views_rendered: U32 = 0;
         let mut failed: Bool = false;
 
         if smoke > 0 { launch(&mut world, 1, 7, lane_neighbor(7, 2)); }
@@ -100,6 +108,7 @@ native {
             previous = now;
             let delta: F32 = cast<F32>(elapsed) / 1000000000.0;
             animation_time = animation_time + delta;
+            orbit_time = orbit_time + cast<F64>(elapsed) / 1000000000.0;
             if animation_time >= 4096.0 { animation_time = animation_time - 4096.0; }
             let aspect: F64 = frontier_aspect();
 
@@ -107,11 +116,56 @@ native {
                 let input: InputEvent = frontier_poll();
                 if input.kind == 0 { break; }
                 if input.kind == 1 { running = false; break; }
-                if input.kind == 2 || input.kind == 3 {
+                if input.kind == 11 || input.kind == 12 {
+                    if inspecting {
+                        if focused < no_planet() {
+                            focused = no_planet();
+                            camera = system_camera;
+                        } else {
+                            inspecting = false;
+                            camera = map_camera;
+                            reset_particles = 1;
+                            accumulator = 0;
+                        }
+                    } else {
+                        if input.kind == 12 { running = false; break; }
+                        if selected < star_count() {
+                            map_camera = camera;
+                            camera = Camera(0.0, 0.0, 1.0);
+                            inspecting = true;
+                            reset_particles = 1;
+                            accumulator = 0;
+                        }
+                    }
+                    continue;
+                }
+                if input.kind == 2 || input.kind == 3 || input.kind == 13 {
                     let pointer: Pointer = world_pointer(&camera, cast<F64>(input.x), cast<F64>(input.y), aspect);
-                    let target: USize = select_star(&world, pointer);
-                    if input.kind == 2 { selected = target; }
-                    else { launch(&mut world, 1, selected, target); }
+                    if inspecting {
+                        if input.kind != 3 && focused == no_planet() {
+                            let seed: U32 = system_seed(&world, selected);
+                            let body: USize = select_planet(seed, orbit_time, pointer);
+                            if body < no_planet() {
+                                focused = body;
+                                system_camera = camera;
+                                camera = Camera(0.0, 0.0, 1.0);
+                            }
+                        }
+                    } else {
+                        let target: USize = select_star(&world, pointer);
+                        if input.kind == 3 {
+                            launch(&mut world, 1, selected, target);
+                        } else {
+                            selected = target;
+                            if input.kind == 13 && selected < star_count() {
+                                map_camera = camera;
+                                camera = Camera(0.0, 0.0, 1.0);
+                                inspecting = true;
+                                reset_particles = 1;
+                                accumulator = 0;
+                            }
+                        }
+                    }
                 }
                 if input.kind == 4 {
                     let x: F64 = cast<F64>(input.x);
@@ -123,12 +177,15 @@ native {
                     camera.y = bound_number(camera.y + before.y - after.y, -1.15, 1.15);
                 }
                 if input.kind == 5 { paused = !paused; accumulator = 0; }
-                if input.kind == 6 { fortify(&mut world, selected, 1); }
+                if input.kind == 6 && !inspecting { fortify(&mut world, selected, 1); }
                 if input.kind == 7 { save_slot(&world); }
                 if input.kind == 8 {
                     let mut loaded: RestoredGalaxy = read_slot();
                     if loaded.valid {
                         world = move loaded.world;
+                        if inspecting { camera = map_camera; }
+                        inspecting = false;
+                        focused = no_planet();
                         reset_particles = 1;
                         accumulator = 0;
                         print("Frontier: loaded");
@@ -139,6 +196,8 @@ native {
                     world = new_galaxy(seed);
                     camera = Camera(0.0, 0.0, 1.0);
                     selected = 7;
+                    inspecting = false;
+                    focused = no_planet();
                     reset_particles = 1;
                     accumulator = 0;
                     paused = false;
@@ -150,23 +209,53 @@ native {
             }
 
             if !running { break; }
-            if !paused && world.winner == 0 {
+            if !paused && !inspecting && world.winner == 0 {
                 accumulator = accumulator + elapsed * U64(30);
                 while accumulator >= U64(1000000000) {
                     tick_world(&mut world);
                     accumulator = accumulator - U64(1000000000);
                 }
             }
-            draw_galaxy(&mut draws, &world, selected);
-            update_caption(&world, selected, paused);
+            let mut rendering_seed: U32 = world.seed;
+            let mut flash: F32 = cast<F32>(world.flash_ticks) / 32.0;
+            let mut inspection: U32 = 0;
+            let mut view_bit: U32 = 1;
+            if inspecting {
+                rendering_seed = system_seed(&world, selected);
+                inspection = 1;
+                view_bit = 2;
+                flash = 0.0;
+                let total: USize = planet_count(rendering_seed);
+                if smoke >= 12 && rendered == 8 {
+                    let first: OrbitalBody = system_planet(rendering_seed, 0, orbit_time);
+                    let picked: USize = select_planet(rendering_seed, orbit_time, Pointer(first.x, first.y));
+                    assert(picked == 0);
+                    focused = picked;
+                    system_camera = camera;
+                    camera = Camera(0.0, 0.0, 1.0);
+                }
+                draw_system(&mut draws, rendering_seed, orbit_time, focused);
+                let mut ordinal: U32 = 0;
+                let mut material: U32 = 0;
+                if focused < total {
+                    let body: OrbitalBody = system_planet(rendering_seed, focused, orbit_time);
+                    ordinal = cast<U32>(focused + 1);
+                    material = body.material;
+                    view_bit = 4;
+                }
+                frontier_system_caption(cast<U32>(selected + 1), cast<U32>(total), ordinal, material);
+            } else {
+                draw_galaxy(&mut draws, &world, selected);
+                update_caption(&world, selected, paused);
+            }
             let mut simulation_delta: F32 = delta;
             if simulation_delta > 0.05 { simulation_delta = 0.05; }
             let frame: RenderFrame = RenderFrame(
                 animation_time, simulation_delta, cast<F32>(camera.zoom),
                 cast<F32>(camera.x), cast<F32>(camera.y),
                 cast<F32>(world.flash_x), cast<F32>(world.flash_y),
-                cast<F32>(world.flash_ticks) / 32.0,
-                cast<F32>(world.seed & U32(65535)), reset_particles
+                flash,
+                cast<F32>(rendering_seed & U32(65535)), reset_particles, inspection
             );
             let count: USize = len(&draws);
             let result: I32 = frontier_present(as_raw(borrowed_ptr(&mut draws[0])), count, frame);
@@ -174,6 +263,7 @@ native {
             if result > 0 {
                 reset_particles = 0;
                 if smoke > 0 {
+                    views_rendered = views_rendered | view_bit;
                     rendered = rendered + 1;
                     if rendered >= smoke { break; }
                 }
@@ -184,6 +274,10 @@ native {
         assert(!failed);
         if smoke > 0 {
             assert(rendered == smoke);
+            if smoke >= 12 {
+                assert(views_rendered == U32(7));
+                print("Frontier: galaxy, system and close-up rendered");
+            }
             print("Frontier: Vulkan smoke OK");
         }
     }

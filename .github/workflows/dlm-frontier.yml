@@ -14,6 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 8
           sparse-checkout: |
             dlm-frontier
             source/game/util
@@ -52,7 +53,7 @@ jobs:
       - name: Build DLM, validate SPIR-V and test save replay
         working-directory: dlm-frontier
         run: python3 build.py --test --package DLM-Frontier-linux-x64.zip
-      - name: Render with Mesa Vulkan and validation layers
+      - name: Render the galaxy, orbital view and planetary close-up
         working-directory: dlm-frontier
         run: |
           set -euxo pipefail
@@ -60,6 +61,7 @@ jobs:
           test -n "$icd"
           DLM_FRONTIER_SMOKE=12 SDL_VIDEODRIVER=x11 VK_ICD_FILENAMES="$icd" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
             timeout 90s xvfb-run -a ./build/dlm-frontier 2>&1 | tee build-objects/vulkan-smoke.log
+          grep -F "Frontier: galaxy, system and close-up rendered" build-objects/vulkan-smoke.log
           grep -F "Frontier: Vulkan smoke OK" build-objects/vulkan-smoke.log
           if grep -E 'Validation Error|VUID-' build-objects/vulkan-smoke.log; then exit 1; fi
       - name: Stress the FP16 renderer with 1048576 GPU particles
@@ -72,15 +74,29 @@ jobs:
           grep -F "1048576 GPU particles" build-objects/vulkan-stress.log
           grep -F "Frontier: Vulkan smoke OK" build-objects/vulkan-stress.log
           if grep -E 'Validation Error|VUID-' build-objects/vulkan-stress.log; then exit 1; fi
-      - name: Validate source archive
+      - name: Package and verify the source patch
         run: |
-          git archive --format=zip --output=dlm-frontier/DLM-Frontier-source.zip HEAD dlm-frontier .github/workflows/dlm-frontier.yml
-          python3 -c 'from zipfile import ZipFile; z = ZipFile("dlm-frontier/DLM-Frontier-source.zip"); assert z.testzip() is None and "dlm-frontier/src/main.dlm" in z.namelist()'
+          python3 - <<'PY'
+          import subprocess
+          from zipfile import ZipFile
+
+          base = "f9a307e5fd113292d5902a3b84f15cb77fbc9d36"
+          files = subprocess.check_output([
+              "git", "diff", "--name-only", "--diff-filter=AM", "-z", base, "HEAD",
+              "--", "dlm-frontier", ".github/workflows/dlm-frontier.yml",
+          ]).decode().strip("\0").split("\0")
+          assert "dlm-frontier/src/main.dlm" in files
+          output = "dlm-frontier/DLM-Frontier-system-view-patch.zip"
+          subprocess.run(["git", "archive", "--format=zip", f"--output={output}", "HEAD", *files], check=True)
+          with ZipFile(output) as package:
+              assert package.testzip() is None
+              assert {item.filename for item in package.infolist() if not item.is_dir()} == set(files)
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: DLM-Frontier-source-and-linux-x64
+          name: DLM-Frontier-system-view-patch-and-linux-x64
           path: |
-            dlm-frontier/DLM-Frontier-source.zip
+            dlm-frontier/DLM-Frontier-system-view-patch.zip
             dlm-frontier/DLM-Frontier-linux-x64.zip
           if-no-files-found: error
   windows:

@@ -31,6 +31,7 @@ typedef struct {
     float focus_y, flash_x, flash_y, flash_period;
     float seed;
     uint32_t reset;
+    uint32_t inspection;
 } FrontierFrame;
 
 typedef struct FrontierRenderer FrontierRenderer;

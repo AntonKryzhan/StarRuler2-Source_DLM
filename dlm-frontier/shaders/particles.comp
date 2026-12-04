@@ -56,7 +56,7 @@ void main() {
     uint id = gl_GlobalInvocationID.x;
     uint key = id ^ hash(uint(frame.controls.z) + 695u);
     Particle p;
-    if (frame.controls.w != 0.0) p = dust(key);
+    if (mod(frame.controls.w, 2.0) != 0.0) p = dust(key);
     else p = particle[id];
 
     float dt = frame.clock.y;

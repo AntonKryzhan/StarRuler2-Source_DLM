@@ -664,7 +664,7 @@ static int encode_frame(FrontierRenderer *r, uint32_t image, uint32_t count, Fro
         .clock = {frame.time, frame.delta, aspect, frame.zoom},
         .camera = {frame.focus_x, frame.focus_y, frame.flash_x, frame.flash_y},
         .controls = {frame.flash_period, 2.0f / (float)r->extent.height, frame.seed,
-            frame.reset || r->reset_particles ? 1.0f : 0.0f}
+            (frame.reset || r->reset_particles ? 1.0f : 0.0f) + (frame.inspection ? 2.0f : 0.0f)}
     };
     vkCmdPushConstants(r->command, r->layout, frame_stages, 0, sizeof(constants), &constants);
     const VkMemoryBarrier prior_particles = {
