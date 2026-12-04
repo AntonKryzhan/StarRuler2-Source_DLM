@@ -27,6 +27,7 @@
 #include <stdint.h>
 #ifdef SR2_DLM
 #include "../dlm/bridge.h"
+extern bool isLoadedGame;
 #endif
 #ifdef __GNUC__
 #include <unistd.h>
