@@ -47,7 +47,7 @@ def game(output, jobs):
     if WINDOWS:
         run("lib.exe", "/nologo", "/machine:x64", f"/def:{output / 'sr2_dlm.def'}", f"/out:{output / 'sr2_dlm.lib'}")
         run("msbuild", ROOT / "source/msvc/Star Ruler 2/Star Ruler 2.sln", "/m:2",
-            "/t:Star_Ruler_2", "/p:Configuration=Non-Steam Release", "/p:Platform=x64",
+            "/t:Build", "/p:Configuration=Non-Steam Release", "/p:Platform=x64",
             "/p:PlatformToolset=v143", "/p:WindowsTargetPlatformVersion=10.0",
             f"/p:ForceImportBeforeCppTargets={ROOT / 'source/dlm/msvc.props'}",
             f"/p:SR2DlmOutput={output}", "/verbosity:minimal")
