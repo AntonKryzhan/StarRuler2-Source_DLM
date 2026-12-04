@@ -1,0 +1,105 @@
+#version 450
+
+layout(local_size_x = 128) in;
+
+struct Instance {
+    vec4 geometry;
+    vec4 color;
+    vec4 traits;
+};
+
+struct Particle {
+    vec4 position;
+    vec4 motion;
+};
+
+layout(set = 0, binding = 0, std430) writeonly buffer Instances {
+    Instance instance[];
+};
+
+layout(set = 0, binding = 1, std430) buffer Particles {
+    Particle particle[];
+};
+
+layout(push_constant) uniform Frame {
+    vec4 clock;
+    vec4 camera;
+    vec4 controls;
+} frame;
+
+const uint world_draw_capacity = 512u;
+const float full_circle = 6.28318530718;
+
+uint hash(uint x) {
+    x = (x ^ (x >> 16u)) * 0x7feb352du;
+    x = (x ^ (x >> 15u)) * 0x846ca68bu;
+    return x ^ (x >> 16u);
+}
+
+float sample_value(uint x) {
+    return float(hash(x) >> 8u) * (1.0 / 16777216.0);
+}
+
+Particle dust(uint key) {
+    float angle = sample_value(key) * full_circle;
+    float orbit = 0.20 + sqrt(sample_value(key + 91u)) * 3.54;
+    float arm = 0.68 + 0.32 * sin(angle * 3.0 - orbit * 3.6);
+    vec2 point = vec2(cos(angle), sin(angle) * (0.60 + 0.21 * arm)) * orbit;
+    vec2 tangent = vec2(-sin(angle), cos(angle));
+    Particle result;
+    result.position = vec4(point, sample_value(key + 9u), -1.0);
+    result.motion = vec4(tangent * (0.02 + 0.04 * arm), sample_value(key + 18u), sample_value(key + 123u));
+    return result;
+}
+
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    uint key = id ^ hash(uint(frame.controls.z) + 695u);
+    Particle p;
+    if (frame.controls.w != 0.0) p = dust(key);
+    else p = particle[id];
+
+    float dt = frame.clock.y;
+    float flash = frame.controls.x;
+    if (id < 3072u && flash > 0.945 && p.position.w < 0.0) {
+        float angle = sample_value(key + 7u) * full_circle;
+        vec2 direction = vec2(cos(angle), sin(angle));
+        p.position.xy = frame.camera.zw + direction * sample_value(key + 22u) * 0.017;
+        p.position.w = 0.43 + 0.65 * sample_value(key + 412u);
+        p.motion.xy = direction * (0.17 + sample_value(key + 72u) * 0.54);
+    }
+
+    bool ejecta = p.position.w >= 0.0;
+    if (ejecta) {
+        vec2 radial = p.position.xy - frame.camera.zw;
+        p.motion.xy += vec2(-radial.y, radial.x) * dt * 1.74;
+        p.motion.xy *= exp(-dt * 1.28);
+        p.position.xy += p.motion.xy * dt;
+        p.position.w -= dt;
+        if (p.position.w < 0.0) {
+            p = dust(key);
+            ejecta = false;
+        }
+    } else {
+        float radius = max(0.11, length(p.position.xy));
+        float angular = dt * (0.015 + 0.097 / (1.0 + radius));
+        float s = sin(angular);
+        float c = cos(angular);
+        p.position.xy = mat2(c, s, -s, c) * p.position.xy;
+        p.position.xy += p.motion.xy * dt * sin(frame.clock.x * 0.13 + p.motion.w * full_circle) * 0.026;
+    }
+
+    float twinkle = 0.75 + 0.25 * sin(frame.clock.x * 0.92 + p.position.z * 45.0);
+    float size = mix(0.00052, 0.0039, pow(p.motion.w, 4.0));
+    vec3 light = mix(vec3(0.14, 0.40, 0.85), vec3(0.85, 0.46, 0.34), p.motion.z);
+    float alpha = (0.008 + p.motion.w * p.motion.w * 0.19) * twinkle;
+    if (ejecta) {
+        size *= 2.2;
+        light = mix(vec3(0.97, 0.16, 0.015), vec3(1.0, 0.86, 0.42), p.motion.z);
+        alpha = min(0.70, p.position.w * 0.69);
+    }
+    particle[id] = p;
+    instance[world_draw_capacity + id].geometry = vec4(p.position.xy, size, size);
+    instance[world_draw_capacity + id].color = vec4(light, alpha);
+    instance[world_draw_capacity + id].traits = vec4(3.0, 1.0, 0.0, 0.0);
+}

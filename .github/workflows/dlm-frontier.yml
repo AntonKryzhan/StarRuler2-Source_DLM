@@ -8,14 +8,21 @@ concurrency:
   group: dlm-frontier
   cancel-in-progress: true
 jobs:
-  simulation:
+  linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: dlm-frontier
+          sparse-checkout: |
+            dlm-frontier
+            source/game/util
+            source/util/include
           persist-credentials: false
+      - name: Install build and Vulkan dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libsdl2-dev libvulkan-dev glslang-tools spirv-tools mesa-vulkan-drivers vulkan-validationlayers xvfb xauth
       - name: Install DLM 0.152.1
         run: |
           set -euxo pipefail
@@ -32,11 +39,82 @@ jobs:
           chmod +x "$DLM_EXE"
           echo "DLM_EXE=$DLM_EXE" >> "$GITHUB_ENV"
           echo "DLM_STDLIB=$(dirname "$(dirname "$DLM_EXE")")/lib" >> "$GITHUB_ENV"
-      - name: Verify the native simulation
+      - name: Compare all 210 hex transitions with the C++ engine
         working-directory: dlm-frontier
         run: |
           set -euxo pipefail
-          mkdir -p build
-          "$DLM_EXE" check src/selftest.dlm --lib "$DLM_STDLIB"
-          "$DLM_EXE" build src/selftest.dlm --lib "$DLM_STDLIB" -o build/frontier-selftest
-          build/frontier-selftest
+          mkdir -p build-objects
+          g++ -std=gnu++11 -I../source/game/util -I../source/util/include tests/hex_reference.cpp -o build-objects/hex-reference
+          "$DLM_EXE" build tests/hex_probe.dlm --lib src --lib "$DLM_STDLIB" -o build-objects/hex-dlm
+          build-objects/hex-reference > build-objects/hex-reference.txt
+          build-objects/hex-dlm > build-objects/hex-dlm.txt
+          diff -u build-objects/hex-reference.txt build-objects/hex-dlm.txt
+      - name: Build DLM, validate SPIR-V and test save replay
+        working-directory: dlm-frontier
+        run: python3 build.py --test --package DLM-Frontier-linux-x64.zip
+      - name: Render with Mesa Vulkan and validation layers
+        working-directory: dlm-frontier
+        run: |
+          set -euxo pipefail
+          icd="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$icd"
+          DLM_FRONTIER_SMOKE=12 SDL_VIDEODRIVER=x11 VK_ICD_FILENAMES="$icd" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
+            timeout 90s xvfb-run -a ./build/dlm-frontier 2>&1 | tee build-objects/vulkan-smoke.log
+          grep -F "Frontier: Vulkan smoke OK" build-objects/vulkan-smoke.log
+          if grep -E 'Validation Error|VUID-' build-objects/vulkan-smoke.log; then exit 1; fi
+      - name: Validate source archive
+        run: |
+          git archive --format=zip --output=dlm-frontier/DLM-Frontier-source.zip HEAD dlm-frontier .github/workflows/dlm-frontier.yml
+          python3 -c 'from zipfile import ZipFile; z = ZipFile("dlm-frontier/DLM-Frontier-source.zip"); assert z.testzip() is None and "dlm-frontier/src/main.dlm" in z.namelist()'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DLM-Frontier-source-and-linux-x64
+          path: |
+            dlm-frontier/DLM-Frontier-source.zip
+            dlm-frontier/DLM-Frontier-linux-x64.zip
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: dlm-frontier
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            curl unzip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-vulkan-loader
+            mingw-w64-ucrt-x86_64-vulkan-headers
+            mingw-w64-ucrt-x86_64-glslang
+            mingw-w64-ucrt-x86_64-spirv-tools
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-python
+      - name: Build and verify Windows x64 package
+        shell: msys2 {0}
+        working-directory: dlm-frontier
+        run: |
+          set -euxo pipefail
+          sdk="$(mktemp -d)"
+          release=https://github.com/AntonKryzhan/DLM/releases/download/v0.152.1
+          archive=DLM-v0.152.1-windows-x86_64.zip
+          (
+            cd "$sdk"
+            curl --fail --location --retry 3 "$release/$archive" --output "$archive"
+            curl --fail --location --retry 3 "$release/SHA256SUMS-v0.152.1.txt" --output checksums.txt
+            grep -F "$archive" checksums.txt | sha256sum --check
+            unzip -q "$archive" -d sdk
+          )
+          exe="$(find "$sdk/sdk" -type f -path '*/bin/dlm.exe' -print -quit)"
+          test -f "$exe"
+          DLM_EXE="$(cygpath -m "$exe")" python build.py --test --package DLM-Frontier-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DLM-Frontier-windows-x64
+          path: dlm-frontier/DLM-Frontier-windows-x64.zip
+          if-no-files-found: error
