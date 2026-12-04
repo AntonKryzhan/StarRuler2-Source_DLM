@@ -88,6 +88,9 @@ jobs:
           install: >-
             curl unzip
             mingw-w64-ucrt-x86_64-gcc
+      - name: Install the original game codec runtime
+        shell: pwsh
+        run: choco install vcredist2010 --yes --no-progress --limit-output
       - name: Install DLM and build the native module
         shell: pwsh
         run: |
@@ -107,7 +110,7 @@ jobs:
       - name: Validate the complete original Windows executable
         shell: pwsh
         run: |
-          & './bin/win64/Star Ruler 2.exe' --version
+          python -c "import pathlib,subprocess; p=pathlib.Path('bin/win64/Star Ruler 2.exe').resolve(); r=subprocess.run([str(p),'--version'],capture_output=True,text=True); print(r.stdout); print(r.stderr); print('Original executable exit code',r.returncode); raise SystemExit(r.returncode != 0)"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:

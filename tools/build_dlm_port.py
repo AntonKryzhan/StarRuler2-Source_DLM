@@ -54,10 +54,11 @@ def game(output, jobs):
         destination = ROOT / "bin/win64"
         shutil.copy2(output / "sr2_dlm.dll", destination)
         compiler = Path(shutil.which(os.environ.get("CC", "gcc")))
-        for name in ("libgcc_s_seh-1.dll", "libwinpthread-1.dll"):
-            dll = compiler.parent / name
-            if dll.is_file():
-                shutil.copy2(dll, destination)
+        directories = [compiler.parent, Path(os.environ["SystemRoot"]) / "System32"]
+        for name in ("libgcc_s_seh-1.dll", "libwinpthread-1.dll", "msvcr100.dll", "msvcp100.dll", "vcruntime140.dll"):
+            source = next((directory / name for directory in directories if (directory / name).is_file()), None)
+            if source:
+                shutil.copy2(source, destination)
     else:
         env = dict(os.environ, NLTO="1")
         run("make", "-f", "source/linux/Makefile", f"-j{jobs}", "CC=g++", "NLTO=1",

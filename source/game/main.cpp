@@ -27,6 +27,8 @@
 #include <stdint.h>
 #ifdef SR2_DLM
 #include "../dlm/bridge.h"
+#include "scripts/manager.h"
+#include "obj/universe.h"
 extern bool isLoadedGame;
 #endif
 #ifdef __GNUC__
@@ -851,6 +853,17 @@ int main(int argc, char** argv) {
 					initGame();
 				tickGame();
 #ifdef SR2_DLM
+				if(dlmSmoke && dlmSmokeFrames == 14) {
+					processing::pause();
+					auto focus = devices.scripts.client->call("input", "void reset_cam(bool)");
+					focus.push(false);
+					bool focused = focus.valid() && focus.call();
+					size_t objects = devices.universe->children.size();
+					std::printf("Star Ruler 2 DLM: %zu original world objects\n", objects);
+					processing::resume();
+					if(!focused || objects == 0)
+						game_state = GS_Quit;
+				}
 				if(dlmSmoke && dlmSmokeFrames == 49)
 					scripts::takeScreenshot("dlm-port-smoke", false);
 				if(dlmSmoke && ++dlmSmokeFrames == 60) {
