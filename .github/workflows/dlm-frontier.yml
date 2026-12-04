@@ -1,0 +1,42 @@
+name: DLM Frontier
+on:
+  push:
+    branches: [dlm-frontier]
+permissions:
+  contents: read
+concurrency:
+  group: dlm-frontier
+  cancel-in-progress: true
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: dlm-frontier
+          persist-credentials: false
+      - name: Install DLM 0.152.1
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/frontier-sdk"
+          cd "$RUNNER_TEMP/frontier-sdk"
+          release=https://github.com/AntonKryzhan/DLM/releases/download/v0.152.1
+          archive=DLM-v0.152.1-linux-x86_64.zip
+          curl --fail --location --retry 3 "$release/$archive" --output "$archive"
+          curl --fail --location --retry 3 "$release/SHA256SUMS-v0.152.1.txt" --output checksums.txt
+          grep -F "$archive" checksums.txt | sha256sum --check
+          unzip -q "$archive" -d sdk
+          DLM_EXE="$(find "$PWD/sdk" -type f -path '*/bin/dlm' -print -quit)"
+          test -f "$DLM_EXE"
+          chmod +x "$DLM_EXE"
+          echo "DLM_EXE=$DLM_EXE" >> "$GITHUB_ENV"
+          echo "DLM_STDLIB=$(dirname "$(dirname "$DLM_EXE")")/lib" >> "$GITHUB_ENV"
+      - name: Verify the native simulation
+        working-directory: dlm-frontier
+        run: |
+          set -euxo pipefail
+          mkdir -p build
+          "$DLM_EXE" check src/selftest.dlm --lib "$DLM_STDLIB"
+          "$DLM_EXE" build src/selftest.dlm --lib "$DLM_STDLIB" -o build/frontier-selftest
+          build/frontier-selftest
