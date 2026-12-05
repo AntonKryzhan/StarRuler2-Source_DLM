@@ -65,7 +65,7 @@ static void command(T& camera, const CameraCommand& cmd) {
 	}
 }
 
-static void compare(render::Camera& actual, render::ReferenceCamera& expected) {
+static void compare(render::Camera& actual, render::ReferenceCamera& expected, double fov = 65.0) {
 	same(actual.getPosition(), expected.getPosition());
 	same(actual.getFinalPosition(), expected.getFinalPosition());
 	same(actual.getLookAt(), expected.getLookAt());
@@ -87,13 +87,35 @@ static void compare(render::Camera& actual, render::ReferenceCamera& expected) {
 	actual.toLookAt(position,lookAt,up);
 	expected.toLookAt(refPosition,refLookAt,refUp);
 	same(position,refPosition); same(lookAt,refLookAt); same(up,refUp);
+	auto vulkan = actual.getViewProjection(true);
+	const double* m = vulkan.f_values.data;
 	for(double x : {0.0,0.5,1.0}) for(double y : {0.0,0.5,1.0}) {
 		auto a = actual.screenToRay(x,y), b = expected.screenToRay(x,y);
 		same(a.start,b.start); same(a.end,b.end);
+		double clipX = m[0]*a.end.x + m[4]*a.end.y + m[8]*a.end.z + m[12];
+		double clipY = m[1]*a.end.x + m[5]*a.end.y + m[9]*a.end.z + m[13];
+		double clipW = m[3]*a.end.x + m[7]*a.end.y + m[11]*a.end.z + m[15];
+		same((clipX/clipW+1.0)*0.5,x);
+		same((clipY/clipW+1.0)*0.5,y);
 	}
 	vec3d point = actual.getPosition() + actual.getFacing() * 531.0 + actual.getRight() * 17.0 + actual.getUp() * 23.0;
 	same(actual.screenAngle(point),expected.screenAngle(point));
 	assert(actual.screenPos(point) == expected.screenPos(point));
+	vec3d forward = expected.getFacing().normalized();
+	vec3d right = forward.cross(expected.getUp()).normalized();
+	vec3d cameraUp = right.cross(forward);
+	vec3d cameraPosition = expected.getPosition();
+	Matrix view;
+	view[0] = right.x; view[4] = right.y; view[8] = right.z;
+	view[1] = cameraUp.x; view[5] = cameraUp.y; view[9] = cameraUp.z;
+	view[2] = -forward.x; view[6] = -forward.y; view[10] = -forward.z;
+	view[12] = -right.dot(cameraPosition);
+	view[13] = -cameraUp.dot(cameraPosition);
+	view[14] = forward.dot(cameraPosition);
+	Matrix referenceProjection = Matrix::projection(fov,1.7,0.1,100000.0);
+	Matrix referenceMatrix = referenceProjection * view;
+	auto matrix = actual.getViewProjection(false);
+	for(unsigned i = 0; i < 16; ++i) same(matrix.f_values.data[i],referenceMatrix[i]);
 	sr2_dlm_check();
 }
 
@@ -108,6 +130,7 @@ void test_camera() {
 		expected.setRenderConstraints(0.1,100000.0,65.0,1.7,1920,1080);
 		compare(actual,expected);
 		std::mt19937 random(seed);
+		double fov = 65.0;
 		for(unsigned i = 0; i < 5000; ++i) {
 			CameraCommand cmd;
 			cmd.kind = random()%28;
@@ -116,7 +139,8 @@ void test_camera() {
 			cmd.motion = vec3d(double(int(random()%101)-50),double(int(random()%101)-50),double(int(random()%101)-50))*0.02;
 			cmd.snap = (random()&1) != 0;
 			command(actual,cmd); command(expected,cmd);
-			compare(actual,expected);
+			if(cmd.kind == 27) fov = 20.0 + cmd.percent * 120.0;
+			compare(actual,expected,fov);
 		}
 	}
 	for(double aspect : {0.5,1.0,1.777777777777778}) {

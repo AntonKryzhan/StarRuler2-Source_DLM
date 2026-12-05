@@ -25,7 +25,7 @@ void main() {
             if (abs(determinant) > 1e-10) {
                 vec3 tangent = normalize((q0 * t1.y - q1 * t0.y) / determinant);
                 vec3 bitangent = normalize((-q0 * t1.x + q1 * t0.x) / determinant);
-                vec3 mapped = texture(normalMap, texcoord).xyz * 2.0 - 1.0;
+                vec3 mapped = textureGrad(normalMap, texcoord, t0, t1).xyz * 2.0 - 1.0;
                 n = mat3(tangent, bitangent, normalize(n)) * mapped;
             }
         }

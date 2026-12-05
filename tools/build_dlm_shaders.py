@@ -37,7 +37,8 @@ def build(compiler):
                 output += "        return sr2_vkCreateShaderModule(loader, device, as_raw(borrowed_ptr(&mut info)), null<U8>(), target);\n"
             output += "    }\n\n"
     output += "}\n"
-    (ROOT / "source/dlm/vulkan_shaders.dlm").write_text(output, encoding="utf-8")
+    with (ROOT / "source/dlm/vulkan_shaders.dlm").open("w", encoding="utf-8", newline="\n") as source:
+        source.write(output)
 
 
 if __name__ == "__main__":

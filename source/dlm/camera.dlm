@@ -323,9 +323,10 @@ native {
     export unsafe fn sr2_camera_matrix(data: Ptr<Sr2Camera>, vulkan: Bool) -> Sr2Matrix {
         let camera: Sr2Camera = sr2_camera_read(data);
         let position: Sr2Vec3 = sr2_camera_position(camera);
-        let right: Sr2Vec3 = sr2_qrotate(camera.rotation, Sr2Vec3(0.0, 0.0, -1.0));
-        let up: Sr2Vec3 = sr2_vnormalize(sr2_qrotate(camera.rotation, Sr2Vec3(0.0, 1.0, 0.0)));
-        let forward: Sr2Vec3 = sr2_qrotate(camera.rotation, Sr2Vec3(1.0, 0.0, 0.0));
+        let forward: Sr2Vec3 = sr2_vnormalize(sr2_qrotate(camera.rotation, Sr2Vec3(1.0, 0.0, 0.0)));
+        let reference_up: Sr2Vec3 = sr2_vnormalize(sr2_qrotate(camera.rotation, Sr2Vec3(0.0, 1.0, 0.0)));
+        let right: Sr2Vec3 = sr2_vnormalize(sr2_vcross(forward, reference_up));
+        let up: Sr2Vec3 = sr2_vcross(right, forward);
         let mut view: Sr2Matrix = zero<Sr2Matrix>();
         view.values[0] = right.x;
         view.values[4] = right.y;

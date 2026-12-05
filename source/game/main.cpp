@@ -96,8 +96,8 @@ static int dlmVulkanMaterialsSmoke() {
 	draws[1].f_material = render::DlmVulkanRenderer::material(shipMaterial);
 	render::Camera camera;
 	camera.setRadius(6.0);
-	camera.yaw(-0.2,true);
-	camera.pitch(-0.18,true);
+	camera.yaw(-0.7,true);
+	camera.pitch(-0.3,true);
 	camera.setRenderConstraints(0.1,100.0,55.0,1024.0/576.0,1024,576);
 	Image image;
 	for(unsigned frame = 0; frame < 3; ++frame) {
