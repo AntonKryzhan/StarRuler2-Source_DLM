@@ -101,10 +101,14 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: 'Новая папка (7)'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          path: 'Новая папка (7)'
       - uses: microsoft/setup-msbuild@v2
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -144,5 +148,5 @@ jobs:
         with:
           name: StarRuler2-DLM-windows-x64
           overwrite: true
-          path: dist/StarRuler2-DLM-windows-x64.zip
+          path: 'Новая папка (7)/dist/StarRuler2-DLM-windows-x64.zip'
           if-no-files-found: error
