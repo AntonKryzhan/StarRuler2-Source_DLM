@@ -5,11 +5,18 @@
 #include "line3d.h"
 #include "util/refcount.h"
 #include "aabbox.h"
+#ifdef SR2_DLM
+#include "../dlm/bridge.h"
+#endif
 
 namespace render {
 
 class Camera : public AtomicRefCounted {
 private:
+#ifdef SR2_DLM
+	mutable dn_r_Sr2Camera state;
+	dn_r_Sr2Camera* dlmState() const { sr2_dlm_enter(); return &state; }
+#else
 	quaterniond rotation;
 	vec3d center;
 	double radius;
@@ -32,6 +39,8 @@ private:
 	bool objectCamera;
 	bool linearZoom;
 	bool lockedRotation;
+
+#endif
 
 public:
 	void yaw(double radians, bool snap = false);

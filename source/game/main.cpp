@@ -29,7 +29,32 @@
 #include "../dlm/bridge.h"
 #include "scripts/manager.h"
 #include "obj/universe.h"
+#include "util/mesh_generation.h"
+#include "mesh.h"
+#include "image.h"
+#include <memory>
 extern bool isLoadedGame;
+
+static int dlmVulkanSmoke() {
+	sr2_dlm_enter();
+	std::unique_ptr<Mesh> mesh(generateSphereMesh(64,128));
+	auto camera = sr2_camera_create();
+	sr2_camera_radius(&camera,3.0);
+	sr2_camera_constraints(&camera,0.1,100.0,60.0,1.0,512,512);
+	auto matrix = sr2_camera_matrix(&camera,true);
+	Image image(512,512,FMT_RGBA);
+	int status = sr2_vk_render_mesh(reinterpret_cast<dn_r_Sr2Vertex*>(mesh->vertices.data()),
+		mesh->vertices.size(),reinterpret_cast<dn_r_Sr2Face*>(mesh->faces.data()),mesh->faces.size(),
+		512,512,matrix,reinterpret_cast<uint8_t*>(image.rgba),512*512*4);
+	sr2_dlm_check();
+	if(status != 0) {
+		std::fprintf(stderr,"Star Ruler 2 DLM: Vulkan mesh pass failed with VkResult %d\n",status);
+		return 1;
+	}
+	if(!saveImage(&image,"dlm-vulkan-mesh.png")) return 1;
+	std::puts("Star Ruler 2 DLM: original sphere mesh drawn by the DLM Vulkan pass");
+	return 0;
+}
 #endif
 #ifdef __GNUC__
 #include <unistd.h>
@@ -668,6 +693,9 @@ int main(int argc, char** argv) {
 				error("Error: load option requires a save name.");
 		}
 #ifdef SR2_DLM
+		else if(arg == "dlm-vulkan-smoke") {
+			return dlmVulkanSmoke();
+		}
 		else if(arg == "dlm-smoke") {
 			dlmSmoke = true;
 			game_state = GS_Game;

@@ -19,10 +19,15 @@ def module(dlm, output, test):
     output.mkdir(parents=True, exist_ok=True)
     source = ROOT / "source/dlm/game.dlm"
     run(dlm, "check", source, "--allow-unsafe")
+    include = os.environ.get("VULKAN_INCLUDE", "")
+    vulkan_flags = ["-I", include] if include else []
+    loader = output / "vulkan-loader.o"
+    run(os.environ.get("CC", "gcc"), "-std=c11", "-O2", *([] if WINDOWS else ["-fPIC"]),
+        *vulkan_flags, "-c", ROOT / "source/dlm/vulkan_loader.c", "-o", loader)
     archive = output / "sr2_dlm.a"
-    run(dlm, "build", source, "--allow-unsafe", "--target", "staticlib", "-o", archive)
+    run(dlm, "build", source, "--allow-unsafe", "--target", "staticlib", "--link-object", loader, "-o", archive)
     if WINDOWS:
-        run(dlm, "build", source, "--allow-unsafe", "--target", "sharedlib", "-o", output / "sr2_dlm.dll")
+        run(dlm, "build", source, "--allow-unsafe", "--target", "sharedlib", "--link-object", loader, "-o", output / "sr2_dlm.dll")
         header = (output / "sr2_dlm.a.h").read_text()
         exports = re.findall(r"\b((?:sr2_|dlm_native_)[A-Za-z0-9_]+)\(", header)
         definition = output / "sr2_dlm.def"
@@ -30,15 +35,26 @@ def module(dlm, output, test):
     if test:
         compiler = os.environ.get("CXX", "g++")
         flags = ["-std=gnu++11", "-O2", "-ffp-contract=off", "-I", output,
-                 "-I", ROOT / "source/util/include"]
+                 "-I", ROOT / "source/util/include", "-I", ROOT / "source/game",
+                 "-I", ROOT / "source/os/include", *vulkan_flags]
         mesh = ROOT / "source/game/util/mesh_generation.cpp"
         reference = output / "sphere-reference.o"
         port = output / "sphere-dlm.o"
         run(compiler, *flags, "-DgenerateSphereMesh=referenceSphereMesh", "-c", mesh, "-o", reference)
         run(compiler, *flags, "-DSR2_DLM", "-c", mesh, "-o", port)
+        camera = ROOT / "source/game/render/camera.cpp"
+        camera_reference = output / "camera-reference.o"
+        camera_port = output / "camera-dlm.o"
+        camera_test = output / "camera-test.o"
+        shutil.copyfile(ROOT / "source/game/render/camera.h", output / "camera-reference.h")
+        run(compiler, *flags, "-DCamera=ReferenceCamera", "-c", camera, "-o", camera_reference)
+        run(compiler, *flags, "-DSR2_DLM", "-c", camera, "-o", camera_port)
+        run(compiler, *flags, "-DSR2_DLM", "-c", ROOT / "source/dlm/tests/camera.cpp", "-o", camera_test)
         executable = output / ("conformance.exe" if WINDOWS else "conformance")
         libraries = ["-lws2_32", "-lpthread"] if WINDOWS else ["-lpthread", "-ldl", "-lm"]
-        run(compiler, *flags, ROOT / "source/dlm/tests/conformance.cpp", reference, port, archive,
+        run(compiler, *flags, ROOT / "source/dlm/tests/conformance.cpp", reference, port,
+            camera_reference, camera_port, camera_test, ROOT / "source/dlm/tests/vulkan_abi.cpp",
+            ROOT / "source/dlm/tests/vulkan.cpp", archive,
             *libraries, "-o", executable)
         run(executable)
 

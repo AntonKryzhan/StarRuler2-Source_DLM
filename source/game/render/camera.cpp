@@ -1,3 +1,179 @@
+#ifdef SR2_DLM
+#include "render/camera.h"
+
+namespace render {
+
+static dn_r_Sr2Vec3 dlmVector(const vec3d& value) {
+	dn_r_Sr2Vec3 result = {value.x, value.y, value.z};
+	return result;
+}
+
+static vec3d cameraVector(dn_r_Sr2Vec3 value) {
+	sr2_dlm_check();
+	return vec3d(value.f_x, value.f_y, value.f_z);
+}
+
+Camera::Camera() {
+	sr2_dlm_enter();
+	state = sr2_camera_create();
+	sr2_dlm_check();
+}
+
+void Camera::yaw(double radians, bool snap) {
+	sr2_camera_rotate(dlmState(), 0, radians, snap, false, false); sr2_dlm_check();
+}
+
+void Camera::pitch(double radians, bool snap) {
+	sr2_camera_rotate(dlmState(), 1, radians, snap, false, false); sr2_dlm_check();
+}
+
+void Camera::roll(double radians, bool snap) {
+	sr2_camera_rotate(dlmState(), 2, radians, snap, false, false); sr2_dlm_check();
+}
+
+void Camera::abs_yaw(double radians, bool snap) {
+	sr2_camera_rotate(dlmState(), 0, radians, snap, true, false); sr2_dlm_check();
+}
+
+void Camera::abs_pitch(double radians, bool snap) {
+	sr2_camera_rotate(dlmState(), 1, radians, snap, true, false); sr2_dlm_check();
+}
+
+void Camera::abs_yaw_to(double radians, bool snap) {
+	sr2_camera_rotate(dlmState(), 0, radians, snap, true, true); sr2_dlm_check();
+}
+
+void Camera::abs_pitch_to(double radians, bool snap) {
+	sr2_camera_rotate(dlmState(), 1, radians, snap, true, true); sr2_dlm_check();
+}
+
+void Camera::zoom(double factor) {
+	sr2_camera_zoom(dlmState(), factor, 0, dlmVector(vec3d()), 0); sr2_dlm_check();
+}
+
+void Camera::zoomTo(double factor, const vec3d& towards, double minDistance) {
+	sr2_camera_zoom(dlmState(), factor, 1, dlmVector(towards), minDistance); sr2_dlm_check();
+}
+
+void Camera::zoomAlong(double factor, const vec3d& line) {
+	sr2_camera_zoom(dlmState(), factor, 2, dlmVector(line), 0); sr2_dlm_check();
+}
+
+void Camera::setRadius(double radius) {
+	sr2_camera_radius(dlmState(), radius); sr2_dlm_check();
+}
+
+double Camera::getRadius() { return state.f_radius; }
+
+void Camera::move_cam(const vec3d& motion) {
+	sr2_camera_move(dlmState(), dlmVector(motion), 0, true); sr2_dlm_check();
+}
+
+void Camera::move_cam_abs(const vec3d& motion) {
+	sr2_camera_move(dlmState(), dlmVector(motion), 0, false); sr2_dlm_check();
+}
+
+void Camera::move_world(const vec3d& motion) {
+	sr2_camera_move(dlmState(), dlmVector(motion), 1, true); sr2_dlm_check();
+}
+
+void Camera::move_world_abs(const vec3d& motion) {
+	sr2_camera_move(dlmState(), dlmVector(motion), 1, false); sr2_dlm_check();
+}
+
+void Camera::move_abs(const vec3d& motion) {
+	sr2_camera_move(dlmState(), dlmVector(motion), 2, false); sr2_dlm_check();
+}
+
+void Camera::animatePercentage(double pct) {
+	sr2_camera_animate_percent(dlmState(), pct); sr2_dlm_check();
+}
+
+void Camera::animate(double seconds) {
+	sr2_camera_animate(dlmState(), seconds); sr2_dlm_check();
+}
+
+void Camera::snap() { animatePercentage(1.0); }
+
+void Camera::snapTranslation() {
+	sr2_camera_snap_translation(dlmState()); sr2_dlm_check();
+}
+
+void Camera::setLinearZoom(bool linear) { state.f_linear_zoom = linear; }
+void Camera::setLockedRotation(bool locked) { state.f_locked_rotation = locked; }
+void Camera::setObjectCamera(bool object) { state.f_object_camera = object; }
+void Camera::setMaxDistance(double dist) { state.f_max_distance = dist; }
+
+void Camera::setPositionBound(const vec3d& minimum, const vec3d& maximum) {
+	state.f_bound_min = dlmVector(minimum);
+	state.f_bound_max = dlmVector(maximum);
+}
+
+void Camera::setRenderConstraints(double near, double far, double fov, double aspect, double w, double h) {
+	sr2_camera_constraints(dlmState(), near, far, fov, aspect, w, h); sr2_dlm_check();
+}
+
+vec3d Camera::getPosition() const { return cameraVector(sr2_camera_get_position(dlmState(), false)); }
+vec3d Camera::getFinalPosition() const { return cameraVector(sr2_camera_get_position(dlmState(), true)); }
+vec3d Camera::getFacing() const { return cameraVector(sr2_camera_get_direction(dlmState(), 0)); }
+vec3d Camera::getRight() const { return cameraVector(sr2_camera_get_direction(dlmState(), 1)); }
+vec3d Camera::getUp() const { return cameraVector(sr2_camera_get_direction(dlmState(), 2)); }
+vec3d Camera::getLookAt() const { return cameraVector(state.f_center); }
+vec3d Camera::getFinalLookAt() const { return getMovedPosition(getLookAt(), 1.0); }
+
+vec3d Camera::getMovedPosition(vec3d pos, double pct) const {
+	return cameraVector(sr2_camera_get_moved(dlmState(), dlmVector(pos), pct));
+}
+
+quaterniond Camera::getRotation() const {
+	return quaterniond(cameraVector(state.f_rotation.f_xyz), state.f_rotation.f_w);
+}
+
+double Camera::getDistance() const { return state.f_radius; }
+double Camera::getPitch() const { return 0.0; }
+double Camera::getRoll() const { return 0.0; }
+
+double Camera::getYaw() const {
+	double yaw = sr2_camera_get_yaw(dlmState()); sr2_dlm_check(); return yaw;
+}
+
+bool Camera::inverted() { return getUp().y <= 0; }
+
+vec2i Camera::screenPos(const vec3d& point) const {
+	auto position = sr2_camera_screen_pos(dlmState(), dlmVector(point)); sr2_dlm_check();
+	return vec2i(position.f_x, position.f_y);
+}
+
+double Camera::screenAngle(const vec3d& point) const {
+	double angle = sr2_camera_screen_angle(dlmState(), dlmVector(point)); sr2_dlm_check(); return angle;
+}
+
+line3dd Camera::screenToRay(double x, double y) const {
+	auto ray = sr2_camera_screen_ray(dlmState(), x, y); sr2_dlm_check();
+	return line3dd(cameraVector(ray.f_start), cameraVector(ray.f_end));
+}
+
+void Camera::toLookAt(vec3d& position, vec3d& lookAt, vec3d& up) const {
+	position = getPosition();
+	lookAt = position + getFacing();
+	up = getUp();
+}
+
+void Camera::resetRotation() {
+	state.f_rotation = dn_r_Sr2Quaternion{dn_r_Sr2Vec3{0, 0, 0}, 1};
+	state.f_yaw = 0;
+	state.f_pitch = 0;
+	state.f_roll = 0;
+	state.f_zoom = 1;
+}
+
+void Camera::resetZoom() {
+	state.f_zoom = 1;
+	state.f_radius = 300;
+}
+
+};
+#else
 #include "render/camera.h"
 #include "constants.h"
 #include <stdio.h>
@@ -407,3 +583,5 @@ void Camera::resetZoom() {
 }
 
 };
+
+#endif

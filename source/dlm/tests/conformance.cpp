@@ -12,6 +12,9 @@
 
 Mesh* generateSphereMesh(unsigned, unsigned);
 Mesh* referenceSphereMesh(unsigned, unsigned);
+void test_camera();
+void test_vulkan_abi();
+void test_vulkan(bool);
 
 static unsigned range(std::mt19937& source, unsigned minimum, unsigned maximum) {
 	unsigned span = maximum - minimum;
@@ -145,7 +148,7 @@ static void test_particles() {
 	sr2_dlm_check();
 }
 
-int main() {
+int main(int argc, char** argv) {
 	sr2_dlm_enter();
 	assert(dlm_native_sizeof_Sr2Vertex() == sizeof(Vertex));
 	assert(dlm_native_sizeof_Sr2Face() == sizeof(Mesh::Face));
@@ -155,5 +158,8 @@ int main() {
 	first.join(); second.join();
 	test_mesh();
 	test_particles();
+	test_camera();
+	test_vulkan_abi();
+	test_vulkan(argc > 1 && std::strcmp(argv[1],"--vulkan") == 0);
 	std::puts("Star Ruler 2 DLM: RNG sequences, signed ranges, threads, mesh topology and particle curves agree with C++");
 }
