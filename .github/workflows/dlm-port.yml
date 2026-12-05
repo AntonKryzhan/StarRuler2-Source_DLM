@@ -43,8 +43,11 @@ jobs:
           set -euxo pipefail
           ./obj/dlm/conformance --vulkan 2>&1 | tee obj/dlm/vulkan-smoke.log
           ./bin/lin64/StarRuler2.bin --dlm-vulkan-smoke 2>&1 | tee -a obj/dlm/vulkan-smoke.log
+          ./bin/lin64/StarRuler2.bin --dlm-vulkan-materials 2>&1 | tee -a obj/dlm/vulkan-smoke.log
           test -s dlm-vulkan-mesh.png
           cp dlm-vulkan-mesh.png obj/dlm/StarRuler2-DLM-vulkan-mesh.png
+          test -s dlm-vulkan-materials.png
+          cp dlm-vulkan-materials.png obj/dlm/StarRuler2-DLM-vulkan-materials.png
           if grep -E 'Validation Error|VUID-|Star Ruler 2 DLM error:' obj/dlm/vulkan-smoke.log; then exit 1; fi
       - name: Exercise original single-player rendering and save loading
         env:
@@ -81,6 +84,7 @@ jobs:
             obj/dlm/StarRuler2-DLM-gameplay.png
             obj/dlm/vulkan-smoke.log
             obj/dlm/StarRuler2-DLM-vulkan-mesh.png
+            obj/dlm/StarRuler2-DLM-vulkan-materials.png
           if-no-files-found: warn
   windows:
     runs-on: windows-latest

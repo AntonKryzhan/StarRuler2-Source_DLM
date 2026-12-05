@@ -54,7 +54,8 @@ def module(dlm, output, test):
         libraries = ["-lws2_32", "-lpthread"] if WINDOWS else ["-lpthread", "-ldl", "-lm"]
         run(compiler, *flags, ROOT / "source/dlm/tests/conformance.cpp", reference, port,
             camera_reference, camera_port, camera_test, ROOT / "source/dlm/tests/vulkan_abi.cpp",
-            ROOT / "source/dlm/tests/vulkan.cpp", archive,
+            ROOT / "source/dlm/tests/vulkan.cpp", ROOT / "source/dlm/tests/materials.cpp",
+            ROOT / "source/dlm/tests/vulkan_resources.cpp", archive,
             *libraries, "-o", executable)
         run(executable)
 

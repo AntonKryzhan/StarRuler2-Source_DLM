@@ -1,4 +1,5 @@
 module geometry
+import math3d
 
 native {
     record Sr2Vertex repr(C) {
@@ -13,6 +14,42 @@ native {
     }
 
     record Sr2Face repr(C) { a: U16; b: U16; c: U16; }
+
+    export unsafe fn sr2_mesh_normalization(vertices: Ptr<Sr2Vertex>, count: USize) -> Sr2Matrix {
+        let mut matrix: Sr2Matrix = zero<Sr2Matrix>();
+        if count == 0 || count > 65536 || vertices == null<Sr2Vertex>() { return matrix; }
+        let source: ForeignBuffer<Sr2Vertex> = foreign(vertices,count);
+        let mut minimum: Sr2Vec3 = Sr2Vec3(cast<F64>(source[0].x),cast<F64>(source[0].y),cast<F64>(source[0].z));
+        let mut maximum: Sr2Vec3 = minimum;
+        for index in 0..count {
+            let point: Sr2Vec3 = Sr2Vec3(cast<F64>(source[index].x),cast<F64>(source[index].y),cast<F64>(source[index].z));
+            if !is_finite(point.x) || !is_finite(point.y) || !is_finite(point.z) { return matrix; }
+            if point.x < minimum.x { minimum.x = point.x; }
+            if point.y < minimum.y { minimum.y = point.y; }
+            if point.z < minimum.z { minimum.z = point.z; }
+            if point.x > maximum.x { maximum.x = point.x; }
+            if point.y > maximum.y { maximum.y = point.y; }
+            if point.z > maximum.z { maximum.z = point.z; }
+        }
+        let center: Sr2Vec3 = sr2_vscale(sr2_vadd(minimum,maximum),0.5);
+        let mut radius: F64 = 0.0;
+        for index in 0..count {
+            let point: Sr2Vec3 = Sr2Vec3(cast<F64>(source[index].x),cast<F64>(source[index].y),cast<F64>(source[index].z));
+            let offset: Sr2Vec3 = sr2_vsub(point,center);
+            let distance: F64 = sr2_vdot(offset,offset);
+            if distance > radius { radius = distance; }
+        }
+        let mut scale: F64 = 1.0;
+        if radius != 0.0 { scale = 1.0 / sqrt(radius); }
+        matrix.values[0] = scale;
+        matrix.values[5] = scale;
+        matrix.values[10] = scale;
+        matrix.values[12] = -center.x * scale;
+        matrix.values[13] = -center.y * scale;
+        matrix.values[14] = -center.z * scale;
+        matrix.values[15] = 1.0;
+        return matrix;
+    }
 
     export unsafe fn sr2_sphere_fill(vertical: U32, horizontal: U32,
         vertex_data: Ptr<Sr2Vertex>, vertex_capacity: USize,

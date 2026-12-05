@@ -12,6 +12,7 @@ native {
         device: OpaqueHandle;
         queue: OpaqueHandle;
         family: U32;
+        wireframe: Bool;
         memory: VkPhysicalDeviceMemoryProperties;
         color_image: U64;
         color_memory: U64;
@@ -106,6 +107,12 @@ native {
         device_info.sType = 3;
         device_info.queueCreateInfoCount = 1;
         device_info.pQueueCreateInfos = as_raw(borrowed_ptr(&mut queue_info));
+        let mut features: VkPhysicalDeviceFeatures = zero<VkPhysicalDeviceFeatures>();
+        sr2_vkGetPhysicalDeviceFeatures(context.loader, context.physical, as_raw(borrowed_ptr(&mut features)));
+        context.wireframe = features.fillModeNonSolid != 0;
+        let mut enabled: VkPhysicalDeviceFeatures = zero<VkPhysicalDeviceFeatures>();
+        enabled.fillModeNonSolid = features.fillModeNonSolid;
+        device_info.pEnabledFeatures = handle_ptr<U8>(handle(as_raw(borrowed_ptr(&mut enabled))));
         status = sr2_vkCreateDevice(context.loader, context.physical, as_raw(borrowed_ptr(&mut device_info)), null<U8>(), as_raw(borrowed_ptr(&mut context.device)));
         if status != 0 { return status; }
         sr2_vkGetDeviceQueue(context.loader, context.device, context.family, 0, as_raw(borrowed_ptr(&mut context.queue)));
@@ -349,7 +356,7 @@ native {
         barrier.buffer = context.readback;
         barrier.size = cast<U64>(width) * cast<U64>(height) * 4;
         sr2_vkCmdPipelineBarrier(context.loader, context.command, 4096, 16384, 0,
-            0, null<U8>(), 1, as_raw(borrowed_ptr(&mut barrier)), 0, null<U8>());
+            0, null<U8>(), 1, as_raw(borrowed_ptr(&mut barrier)), 0, null<VkImageMemoryBarrier>());
         status = sr2_vkEndCommandBuffer(context.loader, context.command);
         if status != 0 { return status; }
         let mut fence: VkFenceCreateInfo = zero<VkFenceCreateInfo>();

@@ -15,6 +15,8 @@ Mesh* referenceSphereMesh(unsigned, unsigned);
 void test_camera();
 void test_vulkan_abi();
 void test_vulkan(bool);
+void test_materials();
+void test_vulkan_resources(bool);
 
 static unsigned range(std::mt19937& source, unsigned minimum, unsigned maximum) {
 	unsigned span = maximum - minimum;
@@ -161,5 +163,7 @@ int main(int argc, char** argv) {
 	test_camera();
 	test_vulkan_abi();
 	test_vulkan(argc > 1 && std::strcmp(argv[1],"--vulkan") == 0);
+	test_materials();
+	test_vulkan_resources(argc > 1 && std::strcmp(argv[1],"--vulkan") == 0);
 	std::puts("Star Ruler 2 DLM: RNG sequences, signed ranges, threads, mesh topology and particle curves agree with C++");
 }

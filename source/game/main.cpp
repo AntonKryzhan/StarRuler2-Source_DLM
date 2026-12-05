@@ -30,6 +30,8 @@
 #include "scripts/manager.h"
 #include "obj/universe.h"
 #include "util/mesh_generation.h"
+#include "render/dlm_renderer.h"
+#include "render/ogex_loader.h"
 #include "mesh.h"
 #include "image.h"
 #include <memory>
@@ -55,6 +57,69 @@ static int dlmVulkanSmoke() {
 	std::puts("Star Ruler 2 DLM: original sphere mesh drawn by the DLM Vulkan pass");
 	return 0;
 }
+
+static int dlmVulkanMaterialsSmoke() {
+	render::DlmVulkanRenderer renderer(1024,576);
+	if(!renderer.valid()) return 1;
+	std::unique_ptr<Mesh> planet(generateSphereMesh(64,128));
+	Mesh ship;
+	render::loadMeshOGEX("data/shipsets/moirai/support_large.ogex",ship);
+	std::unique_ptr<Image> planetImage(loadImage("data/images/planets/terran.png"));
+	std::unique_ptr<Image> planetNormal(loadImage("data/images/planets/terran_normal.png"));
+	std::unique_ptr<Image> shipImage(loadImage("data/shipsets/volkur/diffuse.png"));
+	std::unique_ptr<Image> shipNormal(loadImage("data/shipsets/volkur/normal.png"));
+	if(ship.vertices.empty() || !planetImage || !planetNormal || !shipImage || !shipNormal) return 1;
+	auto planetMesh = renderer.upload(*planet);
+	auto shipMesh = renderer.upload(ship);
+	auto planetTexture = renderer.upload(*planetImage);
+	auto planetNormals = renderer.upload(*planetNormal);
+	auto shipTexture = renderer.upload(*shipImage);
+	auto shipNormals = renderer.upload(*shipNormal);
+	if(!planetMesh.f_generation || !shipMesh.f_generation || !planetTexture.f_generation
+		|| !planetNormals.f_generation || !shipTexture.f_generation || !shipNormals.f_generation) return 1;
+	std::vector<dn_r_Sr2VkDraw> draws(2);
+	auto model = render::DlmVulkanRenderer::normalization(*planet);
+	model.f_values.data[14] += 1.3;
+	draws[0] = sr2_vk_draw_default(planetMesh,planetTexture,model);
+	draws[0].f_normal_map = planetNormals;
+	render::RenderState planetMaterial;
+	planetMaterial.wrapVertical = render::TW_ClampEdge;
+	planetMaterial.normalizeNormals = true;
+	draws[0].f_material = render::DlmVulkanRenderer::material(planetMaterial);
+	model = render::DlmVulkanRenderer::normalization(ship);
+	model.f_values.data[14] -= 1.4;
+	draws[1] = sr2_vk_draw_default(shipMesh,shipTexture,model);
+	draws[1].f_normal_map = shipNormals;
+	render::RenderState shipMaterial;
+	shipMaterial.baseMat = render::MAT_Alpha;
+	shipMaterial.normalizeNormals = true;
+	draws[1].f_material = render::DlmVulkanRenderer::material(shipMaterial);
+	render::Camera camera;
+	camera.setRadius(6.0);
+	camera.yaw(-0.2,true);
+	camera.pitch(-0.18,true);
+	camera.setRenderConstraints(0.1,100.0,55.0,1024.0/576.0,1024,576);
+	Image image;
+	for(unsigned frame = 0; frame < 3; ++frame) {
+		if(!renderer.render(camera,draws,image,Colorf(0.008f,0.012f,0.025f,1.f))) return 1;
+	}
+	auto stats = renderer.statistics();
+	if(stats.f_frames != 3 || stats.f_meshes != 2 || stats.f_textures != 6 || stats.f_bindings != 2 || stats.f_pipelines != 2) return 1;
+	unsigned left = 0, right = 0;
+	for(unsigned y = 0; y < image.height; ++y) for(unsigned x = 0; x < image.width; ++x) {
+		const Color& pixel = image.rgba[y*image.width+x];
+		if(pixel.r > 8 || pixel.g > 8 || pixel.b > 12) {
+			if(x < image.width/2) ++left;
+			else ++right;
+		}
+	}
+	if(left < 1000 || right < 1000) return 1;
+	if(!saveImage(&image,"dlm-vulkan-materials.png")) return 1;
+	std::printf("Star Ruler 2 DLM: original planet and Moirai ship assets rendered for %llu frames with %u cached materials\n",
+		static_cast<unsigned long long>(stats.f_frames),stats.f_pipelines);
+	return 0;
+}
+
 #endif
 #ifdef __GNUC__
 #include <unistd.h>
@@ -693,6 +758,9 @@ int main(int argc, char** argv) {
 				error("Error: load option requires a save name.");
 		}
 #ifdef SR2_DLM
+		else if(arg == "dlm-vulkan-materials") {
+			return dlmVulkanMaterialsSmoke();
+		}
 		else if(arg == "dlm-vulkan-smoke") {
 			return dlmVulkanSmoke();
 		}

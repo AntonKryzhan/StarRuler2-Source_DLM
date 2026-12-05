@@ -399,7 +399,7 @@ native {
         pMultisampleState: Ptr<VkPipelineMultisampleStateCreateInfo>;
         pDepthStencilState: Ptr<VkPipelineDepthStencilStateCreateInfo>;
         pColorBlendState: Ptr<VkPipelineColorBlendStateCreateInfo>;
-        pDynamicState: Ptr<U8>;
+        pDynamicState: Ptr<VkPipelineDynamicStateCreateInfo>;
         layout: U64;
         renderPass: U64;
         subpass: U32;
@@ -482,6 +482,163 @@ native {
         pSignalSemaphores: Ptr<U64>;
     }
 
+    record VkSamplerCreateInfo repr(C) {
+        sType: U32;
+        pNext: Ptr<U8>;
+        flags: U32;
+        magFilter: U32;
+        minFilter: U32;
+        mipmapMode: U32;
+        addressModeU: U32;
+        addressModeV: U32;
+        addressModeW: U32;
+        mipLodBias: F32;
+        anisotropyEnable: U32;
+        maxAnisotropy: F32;
+        compareEnable: U32;
+        compareOp: U32;
+        minLod: F32;
+        maxLod: F32;
+        borderColor: U32;
+        unnormalizedCoordinates: U32;
+    }
+
+    record VkDescriptorSetLayoutBinding repr(C) {
+        binding: U32;
+        descriptorType: U32;
+        descriptorCount: U32;
+        stageFlags: U32;
+        pImmutableSamplers: Ptr<U64>;
+    }
+
+    record VkDescriptorSetLayoutCreateInfo repr(C) {
+        sType: U32;
+        pNext: Ptr<U8>;
+        flags: U32;
+        bindingCount: U32;
+        pBindings: Ptr<VkDescriptorSetLayoutBinding>;
+    }
+
+    record VkDescriptorPoolSize repr(C) {
+        type: U32;
+        descriptorCount: U32;
+    }
+
+    record VkDescriptorPoolCreateInfo repr(C) {
+        sType: U32;
+        pNext: Ptr<U8>;
+        flags: U32;
+        maxSets: U32;
+        poolSizeCount: U32;
+        pPoolSizes: Ptr<VkDescriptorPoolSize>;
+    }
+
+    record VkDescriptorSetAllocateInfo repr(C) {
+        sType: U32;
+        pNext: Ptr<U8>;
+        descriptorPool: U64;
+        descriptorSetCount: U32;
+        pSetLayouts: Ptr<U64>;
+    }
+
+    record VkDescriptorImageInfo repr(C) {
+        sampler: U64;
+        imageView: U64;
+        imageLayout: U32;
+    }
+
+    record VkWriteDescriptorSet repr(C) {
+        sType: U32;
+        pNext: Ptr<U8>;
+        dstSet: U64;
+        dstBinding: U32;
+        dstArrayElement: U32;
+        descriptorCount: U32;
+        descriptorType: U32;
+        pImageInfo: Ptr<VkDescriptorImageInfo>;
+        pBufferInfo: Ptr<U8>;
+        pTexelBufferView: Ptr<U64>;
+    }
+
+    record VkImageMemoryBarrier repr(C) {
+        sType: U32;
+        pNext: Ptr<U8>;
+        srcAccessMask: U32;
+        dstAccessMask: U32;
+        oldLayout: U32;
+        newLayout: U32;
+        srcQueueFamilyIndex: U32;
+        dstQueueFamilyIndex: U32;
+        image: U64;
+        subresourceRange: VkImageSubresourceRange;
+    }
+
+    record VkPipelineDynamicStateCreateInfo repr(C) {
+        sType: U32;
+        pNext: Ptr<U8>;
+        flags: U32;
+        dynamicStateCount: U32;
+        pDynamicStates: Ptr<U32>;
+    }
+
+    record VkPhysicalDeviceFeatures repr(C) {
+        robustBufferAccess: U32;
+        fullDrawIndexUint32: U32;
+        imageCubeArray: U32;
+        independentBlend: U32;
+        geometryShader: U32;
+        tessellationShader: U32;
+        sampleRateShading: U32;
+        dualSrcBlend: U32;
+        logicOp: U32;
+        multiDrawIndirect: U32;
+        drawIndirectFirstInstance: U32;
+        depthClamp: U32;
+        depthBiasClamp: U32;
+        fillModeNonSolid: U32;
+        depthBounds: U32;
+        wideLines: U32;
+        largePoints: U32;
+        alphaToOne: U32;
+        multiViewport: U32;
+        samplerAnisotropy: U32;
+        textureCompressionETC2: U32;
+        textureCompressionASTC_LDR: U32;
+        textureCompressionBC: U32;
+        occlusionQueryPrecise: U32;
+        pipelineStatisticsQuery: U32;
+        vertexPipelineStoresAndAtomics: U32;
+        fragmentStoresAndAtomics: U32;
+        shaderTessellationAndGeometryPointSize: U32;
+        shaderImageGatherExtended: U32;
+        shaderStorageImageExtendedFormats: U32;
+        shaderStorageImageMultisample: U32;
+        shaderStorageImageReadWithoutFormat: U32;
+        shaderStorageImageWriteWithoutFormat: U32;
+        shaderUniformBufferArrayDynamicIndexing: U32;
+        shaderSampledImageArrayDynamicIndexing: U32;
+        shaderStorageBufferArrayDynamicIndexing: U32;
+        shaderStorageImageArrayDynamicIndexing: U32;
+        shaderClipDistance: U32;
+        shaderCullDistance: U32;
+        shaderFloat64: U32;
+        shaderInt64: U32;
+        shaderInt16: U32;
+        shaderResourceResidency: U32;
+        shaderResourceMinLod: U32;
+        sparseBinding: U32;
+        sparseResidencyBuffer: U32;
+        sparseResidencyImage2D: U32;
+        sparseResidencyImage3D: U32;
+        sparseResidency2Samples: U32;
+        sparseResidency4Samples: U32;
+        sparseResidency8Samples: U32;
+        sparseResidency16Samples: U32;
+        sparseResidencyAliased: U32;
+        variableMultisampleRate: U32;
+        inheritedQueries: U32;
+    }
+
     extern "C" fn sr2_vk_loader_open() -> OpaqueHandle from "sr2.vulkan.loader" guarantees(NoUnwind);
     extern "C" fn sr2_vk_loader_close(loader: OpaqueHandle) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
     extern "C" fn sr2_vkCreateInstance(loader: OpaqueHandle, pCreateInfo: Ptr<VkInstanceCreateInfo>, pAllocator: Ptr<U8>, pInstance: Ptr<OpaqueHandle>) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
@@ -530,9 +687,25 @@ native {
     extern "C" fn sr2_vkCmdPushConstants(loader: OpaqueHandle, commandBuffer: OpaqueHandle, layout: U64, stageFlags: U32, offset: U32, size: U32, pValues: Ptr<U8>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
     extern "C" fn sr2_vkCmdDrawIndexed(loader: OpaqueHandle, commandBuffer: OpaqueHandle, indexCount: U32, instanceCount: U32, firstIndex: U32, vertexOffset: I32, firstInstance: U32) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
     extern "C" fn sr2_vkCmdCopyImageToBuffer(loader: OpaqueHandle, commandBuffer: OpaqueHandle, srcImage: U64, srcImageLayout: U32, dstBuffer: U64, regionCount: U32, pRegions: Ptr<VkBufferImageCopy>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
-    extern "C" fn sr2_vkCmdPipelineBarrier(loader: OpaqueHandle, commandBuffer: OpaqueHandle, srcStageMask: U32, dstStageMask: U32, dependencyFlags: U32, memoryBarrierCount: U32, pMemoryBarriers: Ptr<U8>, bufferMemoryBarrierCount: U32, pBufferMemoryBarriers: Ptr<VkBufferMemoryBarrier>, imageMemoryBarrierCount: U32, pImageMemoryBarriers: Ptr<U8>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkCmdPipelineBarrier(loader: OpaqueHandle, commandBuffer: OpaqueHandle, srcStageMask: U32, dstStageMask: U32, dependencyFlags: U32, memoryBarrierCount: U32, pMemoryBarriers: Ptr<U8>, bufferMemoryBarrierCount: U32, pBufferMemoryBarriers: Ptr<VkBufferMemoryBarrier>, imageMemoryBarrierCount: U32, pImageMemoryBarriers: Ptr<VkImageMemoryBarrier>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
     extern "C" fn sr2_vkQueueSubmit(loader: OpaqueHandle, queue: OpaqueHandle, submitCount: U32, pSubmits: Ptr<VkSubmitInfo>, fence: U64) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
     extern "C" fn sr2_vkCreateFence(loader: OpaqueHandle, device: OpaqueHandle, pCreateInfo: Ptr<VkFenceCreateInfo>, pAllocator: Ptr<U8>, pFence: Ptr<U64>) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
     extern "C" fn sr2_vkWaitForFences(loader: OpaqueHandle, device: OpaqueHandle, fenceCount: U32, pFences: Ptr<U64>, waitAll: U32, timeout: U64) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
     extern "C" fn sr2_vkDestroyFence(loader: OpaqueHandle, device: OpaqueHandle, fence: U64, pAllocator: Ptr<U8>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkResetCommandPool(loader: OpaqueHandle, device: OpaqueHandle, commandPool: U64, flags: U32) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkResetFences(loader: OpaqueHandle, device: OpaqueHandle, fenceCount: U32, pFences: Ptr<U64>) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkCreateSampler(loader: OpaqueHandle, device: OpaqueHandle, pCreateInfo: Ptr<VkSamplerCreateInfo>, pAllocator: Ptr<U8>, pSampler: Ptr<U64>) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkDestroySampler(loader: OpaqueHandle, device: OpaqueHandle, sampler: U64, pAllocator: Ptr<U8>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkCreateDescriptorSetLayout(loader: OpaqueHandle, device: OpaqueHandle, pCreateInfo: Ptr<VkDescriptorSetLayoutCreateInfo>, pAllocator: Ptr<U8>, pSetLayout: Ptr<U64>) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkDestroyDescriptorSetLayout(loader: OpaqueHandle, device: OpaqueHandle, descriptorSetLayout: U64, pAllocator: Ptr<U8>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkCreateDescriptorPool(loader: OpaqueHandle, device: OpaqueHandle, pCreateInfo: Ptr<VkDescriptorPoolCreateInfo>, pAllocator: Ptr<U8>, pDescriptorPool: Ptr<U64>) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkDestroyDescriptorPool(loader: OpaqueHandle, device: OpaqueHandle, descriptorPool: U64, pAllocator: Ptr<U8>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkAllocateDescriptorSets(loader: OpaqueHandle, device: OpaqueHandle, pAllocateInfo: Ptr<VkDescriptorSetAllocateInfo>, pDescriptorSets: Ptr<U64>) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkFreeDescriptorSets(loader: OpaqueHandle, device: OpaqueHandle, descriptorPool: U64, descriptorSetCount: U32, pDescriptorSets: Ptr<U64>) -> I32 from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkUpdateDescriptorSets(loader: OpaqueHandle, device: OpaqueHandle, descriptorWriteCount: U32, pDescriptorWrites: Ptr<VkWriteDescriptorSet>, descriptorCopyCount: U32, pDescriptorCopies: Ptr<U8>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkCmdBindDescriptorSets(loader: OpaqueHandle, commandBuffer: OpaqueHandle, pipelineBindPoint: U32, layout: U64, firstSet: U32, descriptorSetCount: U32, pDescriptorSets: Ptr<U64>, dynamicOffsetCount: U32, pDynamicOffsets: Ptr<U32>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkCmdCopyBufferToImage(loader: OpaqueHandle, commandBuffer: OpaqueHandle, srcBuffer: U64, dstImage: U64, dstImageLayout: U32, regionCount: U32, pRegions: Ptr<VkBufferImageCopy>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkCmdSetScissor(loader: OpaqueHandle, commandBuffer: OpaqueHandle, firstScissor: U32, scissorCount: U32, pScissors: Ptr<VkRect2D>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkCmdSetViewport(loader: OpaqueHandle, commandBuffer: OpaqueHandle, firstViewport: U32, viewportCount: U32, pViewports: Ptr<VkViewport>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
+    extern "C" fn sr2_vkGetPhysicalDeviceFeatures(loader: OpaqueHandle, physicalDevice: OpaqueHandle, pFeatures: Ptr<VkPhysicalDeviceFeatures>) -> Unit from "sr2.vulkan.loader" guarantees(NoUnwind);
 }

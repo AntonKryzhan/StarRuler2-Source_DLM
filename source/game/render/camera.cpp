@@ -19,6 +19,12 @@ Camera::Camera() {
 	sr2_dlm_check();
 }
 
+dn_r_Sr2Matrix Camera::getViewProjection(bool vulkan) const {
+	auto matrix = sr2_camera_matrix(dlmState(),vulkan);
+	sr2_dlm_check();
+	return matrix;
+}
+
 void Camera::yaw(double radians, bool snap) {
 	sr2_camera_rotate(dlmState(), 0, radians, snap, false, false); sr2_dlm_check();
 }

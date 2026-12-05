@@ -43,6 +43,9 @@ private:
 #endif
 
 public:
+#ifdef SR2_DLM
+	dn_r_Sr2Matrix getViewProjection(bool vulkan) const;
+#endif
 	void yaw(double radians, bool snap = false);
 	void pitch(double radians, bool snap = false);
 	void abs_yaw(double radians, bool snap = false);

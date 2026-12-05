@@ -59,6 +59,22 @@ typedef struct Sr2VkLoader {
     PFN_vkCreateFence CreateFence;
     PFN_vkWaitForFences WaitForFences;
     PFN_vkDestroyFence DestroyFence;
+    PFN_vkResetCommandPool ResetCommandPool;
+    PFN_vkResetFences ResetFences;
+    PFN_vkCreateSampler CreateSampler;
+    PFN_vkDestroySampler DestroySampler;
+    PFN_vkCreateDescriptorSetLayout CreateDescriptorSetLayout;
+    PFN_vkDestroyDescriptorSetLayout DestroyDescriptorSetLayout;
+    PFN_vkCreateDescriptorPool CreateDescriptorPool;
+    PFN_vkDestroyDescriptorPool DestroyDescriptorPool;
+    PFN_vkAllocateDescriptorSets AllocateDescriptorSets;
+    PFN_vkFreeDescriptorSets FreeDescriptorSets;
+    PFN_vkUpdateDescriptorSets UpdateDescriptorSets;
+    PFN_vkCmdBindDescriptorSets CmdBindDescriptorSets;
+    PFN_vkCmdCopyBufferToImage CmdCopyBufferToImage;
+    PFN_vkCmdSetScissor CmdSetScissor;
+    PFN_vkCmdSetViewport CmdSetViewport;
+    PFN_vkGetPhysicalDeviceFeatures GetPhysicalDeviceFeatures;
 } Sr2VkLoader;
 
 void sr2_vk_loader_close(Sr2VkLoader* loader) {
@@ -184,6 +200,38 @@ Sr2VkLoader* sr2_vk_loader_open(void) {
     if(!loader->WaitForFences) { sr2_vk_loader_close(loader); return NULL; }
     LOAD(DestroyFence);
     if(!loader->DestroyFence) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(ResetCommandPool);
+    if(!loader->ResetCommandPool) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(ResetFences);
+    if(!loader->ResetFences) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(CreateSampler);
+    if(!loader->CreateSampler) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(DestroySampler);
+    if(!loader->DestroySampler) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(CreateDescriptorSetLayout);
+    if(!loader->CreateDescriptorSetLayout) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(DestroyDescriptorSetLayout);
+    if(!loader->DestroyDescriptorSetLayout) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(CreateDescriptorPool);
+    if(!loader->CreateDescriptorPool) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(DestroyDescriptorPool);
+    if(!loader->DestroyDescriptorPool) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(AllocateDescriptorSets);
+    if(!loader->AllocateDescriptorSets) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(FreeDescriptorSets);
+    if(!loader->FreeDescriptorSets) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(UpdateDescriptorSets);
+    if(!loader->UpdateDescriptorSets) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(CmdBindDescriptorSets);
+    if(!loader->CmdBindDescriptorSets) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(CmdCopyBufferToImage);
+    if(!loader->CmdCopyBufferToImage) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(CmdSetScissor);
+    if(!loader->CmdSetScissor) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(CmdSetViewport);
+    if(!loader->CmdSetViewport) { sr2_vk_loader_close(loader); return NULL; }
+    LOAD(GetPhysicalDeviceFeatures);
+    if(!loader->GetPhysicalDeviceFeatures) { sr2_vk_loader_close(loader); return NULL; }
     #undef LOAD
     return loader;
 }
@@ -390,4 +438,68 @@ VkResult sr2_vkWaitForFences(Sr2VkLoader* loader, VkDevice device, uint32_t fenc
 
 void sr2_vkDestroyFence(Sr2VkLoader* loader, VkDevice device, VkFence fence, const VkAllocationCallbacks* pAllocator) {
     loader->DestroyFence(device, fence, pAllocator);
+}
+
+VkResult sr2_vkResetCommandPool(Sr2VkLoader* loader, VkDevice device, VkCommandPool commandPool, VkCommandPoolResetFlags flags) {
+    return loader->ResetCommandPool(device, commandPool, flags);
+}
+
+VkResult sr2_vkResetFences(Sr2VkLoader* loader, VkDevice device, uint32_t fenceCount, const VkFence* pFences) {
+    return loader->ResetFences(device, fenceCount, pFences);
+}
+
+VkResult sr2_vkCreateSampler(Sr2VkLoader* loader, VkDevice device, const VkSamplerCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkSampler* pSampler) {
+    return loader->CreateSampler(device, pCreateInfo, pAllocator, pSampler);
+}
+
+void sr2_vkDestroySampler(Sr2VkLoader* loader, VkDevice device, VkSampler sampler, const VkAllocationCallbacks* pAllocator) {
+    loader->DestroySampler(device, sampler, pAllocator);
+}
+
+VkResult sr2_vkCreateDescriptorSetLayout(Sr2VkLoader* loader, VkDevice device, const VkDescriptorSetLayoutCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkDescriptorSetLayout* pSetLayout) {
+    return loader->CreateDescriptorSetLayout(device, pCreateInfo, pAllocator, pSetLayout);
+}
+
+void sr2_vkDestroyDescriptorSetLayout(Sr2VkLoader* loader, VkDevice device, VkDescriptorSetLayout descriptorSetLayout, const VkAllocationCallbacks* pAllocator) {
+    loader->DestroyDescriptorSetLayout(device, descriptorSetLayout, pAllocator);
+}
+
+VkResult sr2_vkCreateDescriptorPool(Sr2VkLoader* loader, VkDevice device, const VkDescriptorPoolCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkDescriptorPool* pDescriptorPool) {
+    return loader->CreateDescriptorPool(device, pCreateInfo, pAllocator, pDescriptorPool);
+}
+
+void sr2_vkDestroyDescriptorPool(Sr2VkLoader* loader, VkDevice device, VkDescriptorPool descriptorPool, const VkAllocationCallbacks* pAllocator) {
+    loader->DestroyDescriptorPool(device, descriptorPool, pAllocator);
+}
+
+VkResult sr2_vkAllocateDescriptorSets(Sr2VkLoader* loader, VkDevice device, const VkDescriptorSetAllocateInfo* pAllocateInfo, VkDescriptorSet* pDescriptorSets) {
+    return loader->AllocateDescriptorSets(device, pAllocateInfo, pDescriptorSets);
+}
+
+VkResult sr2_vkFreeDescriptorSets(Sr2VkLoader* loader, VkDevice device, VkDescriptorPool descriptorPool, uint32_t descriptorSetCount, const VkDescriptorSet* pDescriptorSets) {
+    return loader->FreeDescriptorSets(device, descriptorPool, descriptorSetCount, pDescriptorSets);
+}
+
+void sr2_vkUpdateDescriptorSets(Sr2VkLoader* loader, VkDevice device, uint32_t descriptorWriteCount, const VkWriteDescriptorSet* pDescriptorWrites, uint32_t descriptorCopyCount, const VkCopyDescriptorSet* pDescriptorCopies) {
+    loader->UpdateDescriptorSets(device, descriptorWriteCount, pDescriptorWrites, descriptorCopyCount, pDescriptorCopies);
+}
+
+void sr2_vkCmdBindDescriptorSets(Sr2VkLoader* loader, VkCommandBuffer commandBuffer, VkPipelineBindPoint pipelineBindPoint, VkPipelineLayout layout, uint32_t firstSet, uint32_t descriptorSetCount, const VkDescriptorSet* pDescriptorSets, uint32_t dynamicOffsetCount, const uint32_t* pDynamicOffsets) {
+    loader->CmdBindDescriptorSets(commandBuffer, pipelineBindPoint, layout, firstSet, descriptorSetCount, pDescriptorSets, dynamicOffsetCount, pDynamicOffsets);
+}
+
+void sr2_vkCmdCopyBufferToImage(Sr2VkLoader* loader, VkCommandBuffer commandBuffer, VkBuffer srcBuffer, VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount, const VkBufferImageCopy* pRegions) {
+    loader->CmdCopyBufferToImage(commandBuffer, srcBuffer, dstImage, dstImageLayout, regionCount, pRegions);
+}
+
+void sr2_vkCmdSetScissor(Sr2VkLoader* loader, VkCommandBuffer commandBuffer, uint32_t firstScissor, uint32_t scissorCount, const VkRect2D* pScissors) {
+    loader->CmdSetScissor(commandBuffer, firstScissor, scissorCount, pScissors);
+}
+
+void sr2_vkCmdSetViewport(Sr2VkLoader* loader, VkCommandBuffer commandBuffer, uint32_t firstViewport, uint32_t viewportCount, const VkViewport* pViewports) {
+    loader->CmdSetViewport(commandBuffer, firstViewport, viewportCount, pViewports);
+}
+
+void sr2_vkGetPhysicalDeviceFeatures(Sr2VkLoader* loader, VkPhysicalDevice physicalDevice, VkPhysicalDeviceFeatures* pFeatures) {
+    loader->GetPhysicalDeviceFeatures(physicalDevice, pFeatures);
 }
