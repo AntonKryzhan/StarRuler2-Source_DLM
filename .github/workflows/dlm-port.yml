@@ -66,6 +66,7 @@ jobs:
           import subprocess
           from zipfile import ZipFile
           base = 'beec9bff697ffbebafaeb66d0cba1856a02cb6db'
+          subprocess.run(['git', 'fetch', '--no-tags', '--depth=1', 'origin', base], check=True)
           files = subprocess.check_output(['git', 'diff', '--name-only', '--diff-filter=AM', '-z', base, 'HEAD']).decode().strip('\0').split('\0')
           path = 'dist/StarRuler2-DLM-engine-patch.zip'
           subprocess.run(['git', 'archive', '--format=zip', f'--output={path}', 'HEAD', *files], check=True)
@@ -77,6 +78,7 @@ jobs:
         if: always()
         with:
           name: StarRuler2-DLM-linux-x64-and-source-patch
+          overwrite: true
           path: |
             dist/StarRuler2-DLM-engine-patch.zip
             bin/lin64/StarRuler2.bin
@@ -131,5 +133,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StarRuler2-DLM-windows-x64
+          overwrite: true
           path: dist/StarRuler2-DLM-windows-x64.zip
           if-no-files-found: error
