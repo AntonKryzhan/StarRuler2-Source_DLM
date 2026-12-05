@@ -19,7 +19,7 @@ jobs:
       - name: Install original engine dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake build-essential libpng-dev zlib1g-dev libglew-dev libglu1-mesa-dev libfreetype-dev libvorbis-dev libogg-dev libopenal-dev libbz2-dev libxrandr-dev libxinerama-dev libxcursor-dev libxxf86vm-dev libxi-dev libcurl4-openssl-dev xvfb xauth libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers glslang-tools
+          sudo apt-get install -y cmake build-essential libpng-dev zlib1g-dev libglew-dev libglu1-mesa-dev libfreetype-dev libvorbis-dev libogg-dev libopenal-dev libbz2-dev libxrandr-dev libxinerama-dev libxcursor-dev libxxf86vm-dev libxi-dev libcurl4-openssl-dev xvfb xauth libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers glslang-tools gdb
       - name: Install DLM 0.152.1
         run: |
           set -euxo pipefail
@@ -54,6 +54,15 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -euxo pipefail
+          (
+            sleep 90
+            process="$(pgrep -n -x StarRuler2.bin || true)"
+            if test -n "$process"; then
+              sudo gdb --batch --quiet -ex 'set pagination off' -ex 'thread apply all bt' -p "$process" > obj/dlm/game-stacks.log 2>&1
+            fi
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' stdbuf -oL -eL ./bin/lin64/StarRuler2.bin --dlm-smoke --no-sound --nojit --verbose 2>&1 | tee obj/dlm/game-smoke.log
           grep -F 'Star Ruler 2 DLM: original game generated, rendered, saved and reloaded' obj/dlm/game-smoke.log
           find "$HOME/.starruler2" -name dlm-port-smoke.png -exec cp '{}' obj/dlm/StarRuler2-DLM-gameplay.png \;
@@ -83,6 +92,7 @@ jobs:
             dist/StarRuler2-DLM-engine-patch.zip
             bin/lin64/StarRuler2.bin
             obj/dlm/game-smoke.log
+            obj/dlm/game-stacks.log
             obj/dlm/StarRuler2-DLM-gameplay.png
             obj/dlm/vulkan-smoke.log
             obj/dlm/StarRuler2-DLM-vulkan-mesh.png
