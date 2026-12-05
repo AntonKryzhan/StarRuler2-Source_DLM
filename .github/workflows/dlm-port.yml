@@ -103,16 +103,32 @@ jobs:
     timeout-minutes: 40
     defaults:
       run:
-        working-directory: 'Новая папка (7)'
+        working-directory: 'Windows build (7)'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: 'Новая папка (7)'
+          path: 'Windows build (7)'
       - uses: microsoft/setup-msbuild@v2
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+      - name: Build AngelScript with Cyrillic and spaces in paths
+        shell: pwsh
+        run: |
+          $testRoot = Join-Path $env:RUNNER_TEMP 'Новая папка (7)'
+          New-Item -ItemType Directory -Force (Join-Path $testRoot 'source') | Out-Null
+          Copy-Item -LiteralPath 'source/angelscript' -Destination (Join-Path $testRoot 'source') -Recurse
+          $project = Join-Path $testRoot 'source/angelscript/projects/msvc10/angelscript.vcxproj'
+          foreach ($configuration in @('Release', 'Debug')) {
+            $outDir = "..\..\..\lib\win64\$configuration output\"
+            msbuild $project /m:2 /t:Build "/p:Configuration=$configuration" /p:Platform=x64 /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0 "/p:OutDir=$outDir" "/p:IntDir=x64\$configuration test\" /verbosity:minimal
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $object = Join-Path $testRoot "source/lib/win64/$configuration output/as_callfunc_x64_msvc_asm.obj"
+            $bytes = [System.IO.File]::ReadAllBytes($object)
+            if ($bytes.Length -lt 20 -or [BitConverter]::ToUInt16($bytes, 0) -ne 0x8664) { throw 'Expected an x64 MASM object' }
+            Write-Host "Verified AngelScript $configuration with Cyrillic source and spaced output paths"
+          }
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -148,5 +164,5 @@ jobs:
         with:
           name: StarRuler2-DLM-windows-x64
           overwrite: true
-          path: 'Новая папка (7)/dist/StarRuler2-DLM-windows-x64.zip'
+          path: 'Windows build (7)/dist/StarRuler2-DLM-windows-x64.zip'
           if-no-files-found: error
